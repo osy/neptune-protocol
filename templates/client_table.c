@@ -6,19 +6,46 @@
  *
  * Global IID -> default-constructor registration.  Called once from
  * npt_com_init() in the consumer (mesa).
+ *
+ * A client which is no DXGI implementation (a driver under a runtime
+ * which is one) defines NPT_CLIENT_NO_DXGI and leaves the DXGI families'
+ * sources out of its build: nothing here names them then, and their
+ * slots of npt_com_families[] are NULL.
  */
+<%
+    def dxgi(name):
+        return name.lower().startswith('idxgi')
+    def opens(names, i):
+        return dxgi(names[i]) and (i == 0 or not dxgi(names[i - 1]))
+    def closes(names, i):
+        return dxgi(names[i]) and (i + 1 == len(names) or not dxgi(names[i + 1]))
+    FAMILIES = list(ALL_FAMILIES)
+    IFACES = [iface.name for iface in ALL_INTERFACES]
+%>
 
 #include "npt_com.h"
 #include "npt_protocol_client_table.h"
 
-% for family in ALL_FAMILIES:
-#include "npt_protocol_client_${family}.h"
+% for i in range(len(FAMILIES)):
+% if opens(FAMILIES, i):
+#ifndef NPT_CLIENT_NO_DXGI
+% endif
+#include "npt_protocol_client_${FAMILIES[i]}.h"
+% if closes(FAMILIES, i):
+#endif
+% endif
 % endfor
 
 /* Indexed by npt_object_type_family[] / struct npt_com_family::index. */
 const struct npt_com_family *const npt_com_families[NPT_IFACE_FAMILY_COUNT] = {
-% for family in ALL_FAMILIES:
-    [NPT_IFACE_FAMILY_${family.upper()}] = &npt_com_family_${family},
+% for i in range(len(FAMILIES)):
+% if opens(FAMILIES, i):
+#ifndef NPT_CLIENT_NO_DXGI
+% endif
+    [NPT_IFACE_FAMILY_${FAMILIES[i].upper()}] = &npt_com_family_${FAMILIES[i]},
+% if closes(FAMILIES, i):
+#endif
+% endif
 % endfor
 };
 
@@ -27,13 +54,25 @@ npt_com_init_default_ctors(void)
 {
     /* Populate every family's vtable.  Must run before any client_create
      * call so the wrapper has a usable vtbl. */
-% for family in ALL_FAMILIES:
-    npt_com_family_${family}.vtbl_install();
+% for i in range(len(FAMILIES)):
+% if opens(FAMILIES, i):
+#ifndef NPT_CLIENT_NO_DXGI
+% endif
+    npt_com_family_${FAMILIES[i]}.vtbl_install();
+% if closes(FAMILIES, i):
+#endif
+% endif
 % endfor
 
     /* Register every default constructor in the IID -> ctor table. */
-% for iface in ALL_INTERFACES:
-    npt_com_register_default_ctor(&NPT_IID_${iface.name},
-                                  npt_${iface.name.lower()}_client_create);
+% for i in range(len(IFACES)):
+% if opens(IFACES, i):
+#ifndef NPT_CLIENT_NO_DXGI
+% endif
+    npt_com_register_default_ctor(&NPT_IID_${IFACES[i]},
+                                  npt_${IFACES[i].lower()}_client_create);
+% if closes(IFACES, i):
+#endif
+% endif
 % endfor
 }
