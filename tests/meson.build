@@ -87,3 +87,15 @@ test_roundtrip = executable(
 )
 
 test('roundtrip', test_roundtrip, timeout: 120)
+
+# The list of D3D capabilities published with the capset (transport header).
+test_capset_d3d = executable(
+  'test_capset_d3d',
+  'test_capset_d3d.c',
+  npt_protocol_host,  # npt_protocol_transport.h, npt_protocol_defs.h
+  npt_protocol_directx_types,
+  include_directories: [tests_inc],
+  c_args: test_c_args,
+)
+
+test('capset-d3d', test_capset_d3d)
