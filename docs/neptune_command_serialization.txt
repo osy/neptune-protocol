@@ -56,6 +56,11 @@ header.  They are not generated; `transport/npt_protocol_transport.h`
 defines them and ships verbatim beside the generated headers, so both ends
 compile one copy.  The rest of this document covers groups 1-3 and 255.
 
+A ring submission (`NPT_TRANSPORT_RING_SUBMIT`) is the transport command a
+guest's kernel driver carries with a fence of its own, so that the guest's
+scheduler can order other work behind what the ring was given.  A host says
+it takes it by a bit of its capset.
+
 Top level commands call functions exported directly by the DLLs. Each top level
 function has a user assigned ID which is defined in the overlay JSON. Top level
 functions without a user assigned ID are ignored.
