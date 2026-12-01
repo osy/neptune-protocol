@@ -1365,6 +1365,24 @@
       "methods": [
         {"name": "GetSwapChainObject", "canonical": "memo"}
       ]
+    },
+    {
+      "name": "ID3D11NeptuneExtContext",
+      "primitive": "interface",
+      "uuid": "da38bf98-3c0c-4089-9553-b76ed753d58f",
+      "parent": "IUnknown",
+      "methods": [
+        {"name": "Blt", "params": [
+          {"name": "pDstResource", "type": "ID3D11Resource", "indirection": 1, "handle": "com"},
+          {"name": "DstSubresource", "type": "UINT"},
+          {"name": "pDstRect", "type": "RECT", "indirection": 1, "const": true, "optional": true},
+          {"name": "pSrcResource", "type": "ID3D11Resource", "indirection": 1, "handle": "com"},
+          {"name": "SrcSubresource", "type": "UINT"},
+          {"name": "pSrcRect", "type": "RECT", "indirection": 1, "const": true, "optional": true},
+          {"name": "Filter", "type": "UINT"},
+          {"name": "Rotation", "type": "DXGI_MODE_ROTATION"}
+        ]}
+      ]
     }
   ]
 }

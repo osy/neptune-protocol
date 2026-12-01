@@ -762,5 +762,9 @@
   "191": {
     "guid": "7013c015-d161-4b63-a08c-238552dd8acc",
     "name": "ID3D12GraphicsCommandList10"
+  },
+  "192": {
+    "guid": "da38bf98-3c0c-4089-9553-b76ed753d58f",
+    "name": "ID3D11NeptuneExtContext"
   }
 }
