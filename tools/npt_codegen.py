@@ -2231,11 +2231,32 @@ class Gen:
                 f'    npt_decode_{field.type_name}(dec, ({field.type_name} *)&{acc}[_i]);',
             ]
 
-    @staticmethod
-    def _alloc_temp_guarded(acc, cond, alloc_call, memset_size, ind):
-        """Emit an ``if (cond) { alloc; check; memset } else { acc = NULL }`` block."""
+    # The most bytes an output array the host allocates from a count the
+    # guest sent may take.  The allocation is zeroed before the callee
+    # writes it, so an unchecked count would have the host commit up to the
+    # decoder's whole temp pool for one small command.  No API output comes
+    # near it: the largest are D3D12 subresource footprints and tilings,
+    # bounded by D3D12_REQ_SUBRESOURCES (30720) elements of a few dozen
+    # bytes, and private data.
+    OUTPUT_ARRAY_MAX_BYTES = '(UINT64_C(64) << 20)'
+
+    @classmethod
+    def _alloc_temp_guarded(cls, acc, cond, alloc_call, memset_size, ind,
+                            count=None, elem_size='1'):
+        """Emit an ``if (cond) { bound; alloc; check; memset } else { acc = NULL }``
+        block.  ``count`` elements of ``elem_size`` bytes are refused (the
+        call fails as malformed) past OUTPUT_ARRAY_MAX_BYTES."""
+        bound = []
+        if count is not None:
+            bound = [
+                f'{ind}    if ((uint64_t)({count}) > {cls.OUTPUT_ARRAY_MAX_BYTES} / {elem_size}) {{',
+                f'{ind}        npt_cs_decoder_set_fatal(dec);',
+                f'{ind}        return;',
+                f'{ind}    }}',
+            ]
         return '\n'.join([
             f'{ind}if ({cond}) {{',
+            *bound,
             f'{ind}    {acc} = {alloc_call};',
             f'{ind}    if (!{acc}) return;',
             f'{ind}    memset({acc}, 0, {memset_size});',
@@ -2254,7 +2275,8 @@ class Gen:
                 return self._alloc_temp_guarded(
                     acc, count_expr,
                     f'npt_cs_decoder_alloc_temp_array(dec, sizeof(void *), {count_expr})',
-                    f'sizeof(void *) * {count_expr}', ind)
+                    f'sizeof(void *) * {count_expr}', ind,
+                    count=count_expr, elem_size='sizeof(void *)')
             return '\n'.join([
                 f'{ind}{acc} = npt_cs_decoder_alloc_temp(dec, sizeof(void *));',
                 f'{ind}if (!{acc}) return;',
@@ -2270,12 +2292,14 @@ class Gen:
                 return self._alloc_temp_guarded(
                     acc, size_expr,
                     f'npt_cs_decoder_alloc_temp(dec, {size_expr})',
-                    size_expr, ind) + cap
+                    size_expr, ind, count=size_expr) + cap
             if size_expr:
                 return self._alloc_temp_guarded(
                     acc, size_expr,
                     f'npt_cs_decoder_alloc_temp_array(dec, sizeof({field.type_name}), {size_expr})',
-                    f'sizeof({field.type_name}) * {size_expr}', ind) + cap
+                    f'sizeof({field.type_name}) * {size_expr}', ind,
+                    count=size_expr,
+                    elem_size=f'sizeof({field.type_name})') + cap
             # Unsized void* output (e.g. ID3D11Device3::ReadFromSubresource
             # pDstData): nothing tells the host how much the callee writes,
             # so no allocation can hold it.  The call is rejected.
