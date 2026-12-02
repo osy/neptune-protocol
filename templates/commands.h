@@ -207,7 +207,7 @@ static inline void
 npt_replace_${fname}_args_handle(struct npt_dispatch_context *ctx, struct npt_command_${fname} *args)
 {
 % for p in method.params:
-<% code = GEN.replace_handle_field(p, 'args->') %>\
+<% code = GEN.replace_handle_field(p, 'args->', param=True) %>\
 % if code.strip():
 ${code}
 % endif
@@ -709,7 +709,7 @@ static inline void
 npt_replace_${fname}_args_handle(struct npt_dispatch_context *ctx, struct npt_command_${fname} *args)
 {
 % for p in func.params:
-<% code = GEN.replace_handle_field(p, 'args->') %>\
+<% code = GEN.replace_handle_field(p, 'args->', param=True) %>\
 % if code.strip():
 ${code}
 % endif

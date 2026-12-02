@@ -146,6 +146,13 @@
           "required": ["limit"],
           "additionalProperties": false
         },
+        "required_objects": {
+          "description": "Only valid on an object pointer inside a structure, or on an input array of objects (a method's or function's parameter, or a structure member). The API requires an object there -- in every element, for an array -- that the host may dereference, so one that resolves to NULL, id 0 included, is a miss: the call is dropped, or the stream fails when the call owes a reply, as for an id the context does not know. true, or a C expression ('self.' is the enclosing structure) for when it is required. A method's own object parameters are required unless optional without this. The wire is unchanged.",
+          "oneOf": [
+            { "type": "boolean" },
+            { "type": "string" }
+          ]
+        },
         "storage_member": {
           "type": "string",
           "description": "Only valid on an anonymous union field the overlay lays over a single member the vendor headers declare (e.g. D3D12_STATE_SUBOBJECT's 'const void *pDesc'). Names that member, which must also appear as one of the union's arms. Generated code reaches every arm by reinterpreting the member's storage, so it compiles against the vendor headers (which declare only the member) and against the protocol's own definitions alike."

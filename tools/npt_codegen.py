@@ -2342,11 +2342,13 @@ class Gen:
     # ------------------------------------------------------------------
 
     def replace_handle_field(self, field: NptField, prefix: str,
-                             indent: int = 1) -> str:
+                             indent: int = 1, param: bool = False) -> str:
         """
         Generate handle replacement code for a field.
         Walks nested structs to replace COM/Win32 object IDs with real pointers.
-        Called on host side after decode, before dispatch.
+        Called on host side after decode, before dispatch.  ``param`` marks
+        a method's or function's own parameter (not a struct member): one
+        that is not optional must name an object (see _required_object).
         """
         inner = self._anonymous_inner_fields(field)
         if inner is not None:
@@ -2357,15 +2359,56 @@ class Gen:
             return '\n'.join(p for p in
                              (self.replace_handle_field(f, arm_prefix, indent)
                               for f in inner) if p)
-        lines = self._replace_handle_field_impl(field, prefix)
+        lines = self._replace_handle_field_impl(field, prefix, param)
         return self._wrap_condition(field, lines, prefix, indent)
 
-    def _replace_handle_field_impl(self, field: NptField, prefix: str) -> list:
+    @staticmethod
+    def _required_object(acc: str, when: Optional[str] = None,
+                         member: bool = False) -> list:
+        """A required object parameter which resolves to NULL -- id 0 as
+        much as an id the context does not know -- is a miss: the call is
+        dropped or goes fatal as for an unknown id, so that the back end
+        is never handed NULL where the API does not allow it.  ``when``,
+        a C expression, limits that to when the API requires it.  A
+        structure's handle pass (``member``) sees the dispatch context only
+        as a declaration, so it records the miss through the context."""
+        cond = f'({when}) && !{acc}' if when else f'!{acc}'
+        note = ('npt_cs_handle_note_miss(ctx);' if member else
+                'npt_cs_decoder_note_handle_miss(ctx->decoder);')
+        return [f'if ({cond})', f'    {note}']
+
+    @staticmethod
+    def _lookup_fn(required: bool, obj_type: str) -> str:
+        """The host lookup for an object argument.  A typed lookup waits
+        for a Create another ring has yet to register; an IUnknown-typed
+        one does not (it is permissive), so a required one -- which the
+        call cannot do without -- asks to wait as well."""
+        if required and obj_type == 'NPT_OBJECT_TYPE_IUNKNOWN':
+            return 'npt_cs_handle_lookup_wait'
+        return 'npt_cs_handle_lookup'
+
+    def _required_objects_when(self, field: NptField, prefix: str):
+        """The overlay's ``required_objects`` on `field`: None when not
+        required, '' when always, else the C condition."""
+        req = field.required_objects
+        if not req:
+            return None
+        if req is True:
+            return ''
+        return req.replace('self.', self._sibling_prefix(prefix))
+
+    def _replace_handle_field_impl(self, field: NptField, prefix: str,
+                                   param: bool = False) -> list:
         """Return raw (un-indented) lines for the handle-replace pass on a
         single named field.  ``replace_handle_field`` wraps the result with
         ``_wrap_condition`` so per-arm overlay conditions gate execution the
         same way they do for sizeof/encode/decode."""
         acc = self._acc(field, prefix)
+        # A struct member, or each element of an array, is required only
+        # where the overlay says so (required_objects); a parameter is
+        # unless it is optional.
+        when = self._required_objects_when(field, prefix)
+        required = (param and not field.optional) or when is not None
 
         # COM handle field — replace raw object ID with real pointer
         if field.is_com_handle:
@@ -2375,8 +2418,21 @@ class Gen:
             if field.indirection == 2 and field.input and field.count is not None:
                 # Input array of COM handles (e.g. ppRenderTargetViews):
                 # iterate and replace each element.  The decoder filled the
-                # array with raw object ids cast to void*.
+                # array with raw object ids cast to void*.  NULL elements
+                # are legal (unbinding a slot) unless required_objects.
                 count_expr = self._get_count_expr(field, prefix)
+                if count_expr and when is not None:
+                    return [
+                        f'if ({acc}) {{',
+                        f'    for (uint32_t _i = 0; _i < (uint32_t)({count_expr}); _i++) {{',
+                        f'        {acc}[_i] = {self._lookup_fn(True, obj_type)}(ctx,',
+                        f'            (npt_object_id)(uintptr_t){acc}[_i], {obj_type});',
+                        *(f'        {line}' for line in
+                          self._required_object(f'{acc}[_i]', when or None,
+                                                member=not param)),
+                        f'    }}',
+                        f'}}',
+                    ]
                 if count_expr:
                     return [
                         f'if ({acc}) {{',
@@ -2388,8 +2444,14 @@ class Gen:
                 return []
             if field.indirection >= 1:
                 # Pointer field: decode stored npt_object_id in the pointer
-                return [f'{acc} = npt_cs_handle_lookup(ctx, '
-                        f'(npt_object_id)(uintptr_t){acc}, {obj_type});']
+                fn = self._lookup_fn(required and field.indirection == 1,
+                                     obj_type)
+                lines = [f'{acc} = {fn}(ctx, '
+                         f'(npt_object_id)(uintptr_t){acc}, {obj_type});']
+                if required and field.indirection == 1:
+                    lines += self._required_object(acc, when or None,
+                                                member=not param)
+                return lines
             # Value field: the uint64_t IS the object ID
             return [f'{acc} = (uintptr_t)npt_cs_handle_lookup(ctx, '
                     f'(npt_object_id){acc}, {obj_type});']
@@ -2411,8 +2473,13 @@ class Gen:
         # Interface ref without explicit handle annotation
         if field.indirection >= 1 and self.reg.is_interface_type(field.type_name):
             obj_type = f'NPT_OBJECT_TYPE_{field.type_name.upper()}'
-            return [f'{acc} = npt_cs_handle_lookup(ctx, '
-                    f'(npt_object_id)(uintptr_t){acc}, {obj_type});']
+            fn = self._lookup_fn(required and field.indirection == 1, obj_type)
+            lines = [f'{acc} = {fn}(ctx, '
+                     f'(npt_object_id)(uintptr_t){acc}, {obj_type});']
+            if required and field.indirection == 1:
+                lines += self._required_object(acc, when or None,
+                                                member=not param)
+            return lines
 
         # Struct/union value that might contain handles — recurse
         if field.indirection == 0 and (field.is_struct or field.is_union):

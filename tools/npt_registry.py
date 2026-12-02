@@ -115,6 +115,13 @@ class NptField:
     # 'after_keep'.  With no 'start', a param that is an index rather than
     # a count is bounded the same way: it must not exceed 'limit'.
     slot_range: Optional[dict] = None
+    # The API requires an object where this field names one: an object
+    # pointer inside a structure (a method's own parameters are required
+    # unless optional already), or every element of an input array of
+    # objects.  True, or a C expression ('self.' is the enclosing
+    # structure) saying when.  The host decoder counts one that resolves to
+    # NULL, id 0 included, as a miss.  The wire is unchanged.
+    required_objects: Any = None
     value: Optional[int] = None  # for enum fields
     handle: Optional[str] = None  # 'com', 'win32', or None
     input: bool = True
@@ -517,6 +524,7 @@ def _parse_field(raw, parent_name=None, index=0):
         storage_member=raw.get('storage_member'),
         host_address=bool(raw.get('host_address', False)),
         slot_range=raw.get('slot_range'),
+        required_objects=raw.get('required_objects'),
         value=raw.get('value'),
         handle=raw.get('handle'),
         input=raw.get('input', True),
