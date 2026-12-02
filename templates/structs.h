@@ -27,6 +27,30 @@ npt_mul_sat_u64(uint64_t a, uint64_t b)
 }
 % endif
 
+% if IS_HOST and GEN.any_type_recursive(STRUCT_TYPES):
+/* A structure that can hold another of its own type (a state
+ * subobject's association names a subobject) is decoded recursively, as
+ * deep as the stream nests it, and a stream can nest it until the
+ * decoding thread's stack runs out.  Past a nesting no description needs
+ * the stream is malformed.  Counted per thread: streams decode on
+ * several at once.  The host's decoders only: the guest decodes what the
+ * host answers (a D3D12 breadcrumb list runs as long as the work it
+ * describes). */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NPT_DECODE_THREAD_LOCAL __declspec(thread)
+#else
+#define NPT_DECODE_THREAD_LOCAL _Thread_local
+#endif
+#define NPT_DECODE_MAX_NESTING 8u
+
+static inline unsigned *
+npt_decode_nesting(void)
+{
+    static NPT_DECODE_THREAD_LOCAL unsigned nesting;
+    return &nesting;
+}
+
+% endif
 /* Forward declarations: structs with mutual recursion (e.g.
  * D3D12_STATE_SUBOBJECT ↔ D3D12_SUBOBJECT_TO_EXPORTS_ASSOCIATION via the
  * tagged-union overlay) need every helper visible before any body emits. */
@@ -72,8 +96,13 @@ ${GEN.encode_field(item, 'val->')}
     _count_decls = GEN.counted_array_decls()
     _count_checks = GEN.counted_array_checks(in_struct=True)
 %>\
+% if IS_HOST and GEN.type_is_recursive(ty):
+static inline void
+npt_decode_${ty.name}_fields(struct npt_cs_decoder *dec, ${ty.name} *val)
+% else:
 static inline void
 npt_decode_${ty.name}(struct npt_cs_decoder *dec, ${ty.name} *val)
+% endif
 {
 % if _count_decls:
 ${_count_decls}
@@ -84,6 +113,21 @@ ${_count_checks}
 % endif
 }
 
+% if IS_HOST and GEN.type_is_recursive(ty):
+static inline void
+npt_decode_${ty.name}(struct npt_cs_decoder *dec, ${ty.name} *val)
+{
+    unsigned *nesting = npt_decode_nesting();
+    if (*nesting >= NPT_DECODE_MAX_NESTING) {
+        npt_cs_decoder_set_fatal(dec);
+        return;
+    }
+    ++*nesting;
+    npt_decode_${ty.name}_fields(dec, val);
+    --*nesting;
+}
+
+% endif
 % if IS_HOST and GEN.type_needs_replace_handle(ty):
 static inline void
 npt_replace_${ty.name}_handle(struct npt_dispatch_context *ctx, ${ty.name} *val)

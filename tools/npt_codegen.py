@@ -2746,6 +2746,38 @@ class Gen:
                     return True
         return False
 
+    def type_is_recursive(self, ntype):
+        """Can decoding a value of `ntype` reach another value of `ntype`
+        (D3D12_STATE_SUBOBJECT through an association's subobject or a
+        generic program's subobjects)?  Such a type's decoder recurses as
+        deep as the wire nests it, so it is guarded (structs.h)."""
+        cache = self.__dict__.setdefault('_recursive_types', {})
+        if ntype.name in cache:
+            return cache[ntype.name]
+        seen = set()
+
+        def walk(t):
+            for field in t.fields:
+                ref = field.type_ref
+                if ref is None or ref.manual_codec or \
+                        ref.category not in (Category.STRUCT, Category.UNION):
+                    continue
+                if ref is ntype or (ref.name and ref.name == ntype.name):
+                    return True
+                key = ref.name or id(ref)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if walk(ref):
+                    return True
+            return False
+
+        cache[ntype.name] = walk(ntype)
+        return cache[ntype.name]
+
+    def any_type_recursive(self, types):
+        return any(self.type_is_recursive(t) for t in types)
+
     def type_needs_replace_handle(self, ntype):
         """Public API: does this type need a npt_replace_*_handle function?"""
         return self._type_might_contain_handle(ntype)
