@@ -122,6 +122,18 @@ class NptField:
     # structure) saying when.  The host decoder counts one that resolves to
     # NULL, id 0 included, as a miss.  The wire is unchanged.
     required_objects: Any = None
+    # A D3D12 CPU descriptor handle the host passes to the back end: a
+    # host address (see host_address) the back end writes or reads
+    # descriptors through.  {'heap': <C expr of the heap type>,
+    # 'count': <C expr, descriptors from the handle; default 1>,
+    # 'present_if': <C expr under which an absent pointer or array is
+    # refused>, 'total_equals': <sibling array parameter whose summed
+    # counts this one's must equal>}.  'self.' names the enclosing
+    # structure or the call's parameters; '_i' is an array element's
+    # index.  The host refuses the call unless every handle lies inside a
+    # live descriptor heap of that type, at a descriptor boundary, with
+    # its whole range.  The wire is unchanged.
+    cpu_descriptor: Optional[dict] = None
     value: Optional[int] = None  # for enum fields
     handle: Optional[str] = None  # 'com', 'win32', or None
     input: bool = True
@@ -525,6 +537,7 @@ def _parse_field(raw, parent_name=None, index=0):
         host_address=bool(raw.get('host_address', False)),
         slot_range=raw.get('slot_range'),
         required_objects=raw.get('required_objects'),
+        cpu_descriptor=raw.get('cpu_descriptor'),
         value=raw.get('value'),
         handle=raw.get('handle'),
         input=raw.get('input', True),
@@ -875,6 +888,7 @@ class TypeRegistry:
 
         # Validate field constraints before code generation
         self._validate_fields()
+        self._validate_cpu_descriptors()
         self._validate_canonical()
         self._validate_wire_methods()
 
@@ -949,6 +963,86 @@ class TypeRegistry:
                     check_field(param, mctx)
                 self._validate_slot_ranges(method.params, mctx)
             self._validate_slot_ranges(ntype.params, ctx)
+
+    @staticmethod
+    def is_host_address_type(ntype) -> bool:
+        """A structure holding a host address (D3D12_CPU_DESCRIPTOR_HANDLE):
+        a value the guest got from the host and hands back for the back
+        end to dereference."""
+        return (ntype is not None and ntype.category == Category.STRUCT
+                and any(f.host_address for f in ntype.fields))
+
+    def _validate_cpu_descriptors(self):
+        """Every input that carries a host-address structure -- a call's
+        parameter or a structure's member -- says, with cpu_descriptor,
+        which heap type it must name and how many descriptors; the host
+        decoder checks it before the back end dereferences it.  A use
+        without one would reach the back end unchecked, so it is an
+        error, as is the annotation anywhere else."""
+        keys = {'heap', 'count', 'present_if', 'total_equals'}
+
+        def check(field, context, params=None):
+            where = f"'{field.name}' in {context}"
+            ann = field.cpu_descriptor
+            carries = self.is_host_address_type(field.type_ref)
+            if not carries:
+                # A pointer to structures that hold handles may say when
+                # it must be present, and nothing else.
+                holds = (field.indirection == 1 and field.type_ref
+                         and field.type_ref.category == Category.STRUCT
+                         and any(self.is_host_address_type(f.type_ref)
+                                 for f in field.type_ref.fields))
+                if ann and not (holds and isinstance(ann, dict)
+                                and set(ann) == {'present_if'}):
+                    raise ValueError(
+                        f"cpu_descriptor on {where}, which is not a CPU "
+                        f"descriptor handle; a pointer to structures "
+                        f"holding one takes only present_if")
+                return
+            if params is not None and not field.input:
+                if ann:
+                    raise ValueError(
+                        f"cpu_descriptor on output-only {where}")
+                return
+            if not isinstance(ann, dict) or 'heap' not in ann:
+                raise ValueError(
+                    f"{where} is a CPU descriptor handle the host passes "
+                    f"to the back end: add cpu_descriptor with its 'heap' "
+                    f"in the overlay")
+            unknown = set(ann) - keys
+            if unknown:
+                raise ValueError(f"cpu_descriptor on {where}: unknown keys "
+                                 f"{sorted(unknown)}")
+            is_array = field.indirection == 1 and field.count is not None
+            if field.indirection > 1 or (field.indirection == 0
+                                          and field.count is not None):
+                raise ValueError(f"cpu_descriptor on {where}: only a value, "
+                                 f"a pointer to one, or a counted array")
+            if 'present_if' in ann and field.indirection == 0:
+                raise ValueError(f"cpu_descriptor on {where}: present_if "
+                                 f"needs a pointer")
+            if '_i' in ann.get('count', '') and not is_array:
+                raise ValueError(f"cpu_descriptor on {where}: '_i' in a "
+                                 f"count needs an array")
+            if 'total_equals' in ann:
+                other = next((p for p in (params or [])
+                              if p.name == ann['total_equals']), None)
+                if params is None or not is_array or other is None or \
+                        not (other.cpu_descriptor and other.indirection == 1
+                             and other.count is not None):
+                    raise ValueError(
+                        f"cpu_descriptor on {where}: total_equals names "
+                        f"another CPU descriptor array parameter")
+
+        for ntype in self.types.values():
+            ctx = ntype.name or '<anon>'
+            for field in ntype.fields:
+                check(field, ctx)
+            for param in ntype.params:
+                check(param, ctx, ntype.params)
+            for method in ntype.methods:
+                for param in method.params:
+                    check(param, f'{ctx}.{method.name}', method.params)
 
     def _validate_slot_ranges(self, params, context):
         """A slot_range sits on a by-value input scalar, names a 'limit',

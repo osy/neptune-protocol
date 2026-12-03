@@ -61,6 +61,9 @@ static inline void npt_decode_${ty.name}(struct npt_cs_decoder *dec, ${ty.name} 
 % if IS_HOST and GEN.type_needs_replace_handle(ty):
 static inline void npt_replace_${ty.name}_handle(struct npt_dispatch_context *ctx, ${ty.name} *val);
 % endif
+% if IS_HOST and GEN.type_needs_cpu_descriptor_check(ty):
+static inline bool npt_check_${ty.name}_cpu_descriptors(struct npt_dispatch_context *ctx, const ${ty.name} *val);
+% endif
 % endfor
 
 % for ty in STRUCT_TYPES:
@@ -138,6 +141,22 @@ npt_replace_${ty.name}_handle(struct npt_dispatch_context *ctx, ${ty.name} *val)
 ${code}
 % endif
 % endfor
+}
+
+% endif
+% if IS_HOST and GEN.type_needs_cpu_descriptor_check(ty):
+/* Whether every CPU descriptor handle the structure holds names
+ * descriptors of a live heap of its type (see npt_cs_cpu_descriptors_valid). */
+static inline bool
+npt_check_${ty.name}_cpu_descriptors(struct npt_dispatch_context *ctx, const ${ty.name} *val)
+{
+% for field in ty.fields:
+<% code = GEN.cpu_descriptor_check_field(field, 'val->') %>\
+% if code.strip():
+${code}
+% endif
+% endfor
+    return true;
 }
 
 % endif

@@ -213,6 +213,17 @@ ${code}
 % endif
 % endfor
 }
+% if GEN.params_need_cpu_descriptor_check(method.params):
+
+/* Whether every CPU descriptor handle the call carries names descriptors
+ * of a live heap of its type (see npt_cs_cpu_descriptors_valid). */
+static inline bool
+npt_check_${fname}_cpu_descriptors(struct npt_dispatch_context *ctx, const struct npt_command_${fname} *args)
+{
+${GEN.cpu_descriptor_check_params(method.params, 'args->')}
+    return true;
+}
+% endif
 
 static inline void
 npt_encode_${fname}_reply(struct npt_cs_encoder *enc,
@@ -325,6 +336,25 @@ ${GEN.register_failed_output_handles(method.params, 'args.')}
         npt_cs_decoder_set_fatal(ctx->decoder);
         return;
     }
+% if GEN.params_need_cpu_descriptor_check(method.params):
+
+    if (!npt_check_${fname}_cpu_descriptors(ctx, &args)) {
+        /* A CPU descriptor handle is a host address the back end writes
+         * or reads descriptors through; one outside every live heap of
+         * its type would have it write or read anywhere.  Same policy as
+         * an unknown handle: drop when nothing awaits a reply, go fatal
+         * when something does. */
+        if (!(cmd_flags & NPT_CMD_FLAG_REPLY)) {
+            npt_cs_cpu_descriptor_refused(ctx, "${fname}", false);
+${GEN.register_failed_output_handles(method.params, 'args.')}
+            npt_cs_decoder_reset_temp_pool(ctx->decoder);
+            return;
+        }
+        npt_cs_cpu_descriptor_refused(ctx, "${fname}", true);
+        npt_cs_decoder_set_fatal(ctx->decoder);
+        return;
+    }
+% endif
 
     ${_d_pfn_name} _original = NPT_COM_VTBL_FUNC(
         ${_d_pfn_name}, npt_com_vtable(args._self),
@@ -715,6 +745,17 @@ ${code}
 % endif
 % endfor
 }
+% if GEN.params_need_cpu_descriptor_check(func.params):
+
+/* Whether every CPU descriptor handle the call carries names descriptors
+ * of a live heap of its type (see npt_cs_cpu_descriptors_valid). */
+static inline bool
+npt_check_${fname}_cpu_descriptors(struct npt_dispatch_context *ctx, const struct npt_command_${fname} *args)
+{
+${GEN.cpu_descriptor_check_params(func.params, 'args->')}
+    return true;
+}
+% endif
 
 static inline void
 npt_encode_${fname}_reply(struct npt_cs_encoder *enc,
@@ -789,6 +830,25 @@ ${GEN.register_failed_output_handles(func.params, 'args.')}
         npt_cs_decoder_set_fatal(ctx->decoder);
         return;
     }
+% if GEN.params_need_cpu_descriptor_check(func.params):
+
+    if (!npt_check_${fname}_cpu_descriptors(ctx, &args)) {
+        /* A CPU descriptor handle is a host address the back end writes
+         * or reads descriptors through; one outside every live heap of
+         * its type would have it write or read anywhere.  Same policy as
+         * an unknown handle: drop when nothing awaits a reply, go fatal
+         * when something does. */
+        if (!(cmd_flags & NPT_CMD_FLAG_REPLY)) {
+            npt_cs_cpu_descriptor_refused(ctx, "${fname}", false);
+${GEN.register_failed_output_handles(func.params, 'args.')}
+            npt_cs_decoder_reset_temp_pool(ctx->decoder);
+            return;
+        }
+        npt_cs_cpu_descriptor_refused(ctx, "${fname}", true);
+        npt_cs_decoder_set_fatal(ctx->decoder);
+        return;
+    }
+% endif
 
     if (ctx->toplevel_dispatch_overrides &&
         ctx->toplevel_dispatch_overrides->${func.name}) {

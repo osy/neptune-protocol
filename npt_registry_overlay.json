@@ -511,26 +511,32 @@
         {"name": "CheckFeatureSupport", "skip_default": true},
         {"name": "MakeResident", "params": [{"name": "ppObjects", "required_objects": true}]},
         {"name": "Evict", "params": [{"name": "ppObjects", "required_objects": true}]},
-        {"name": "CreateConstantBufferView", "staged": true},
-        {"name": "CreateShaderResourceView", "staged": true},
-        {"name": "CreateUnorderedAccessView", "staged": true},
-        {"name": "CreateRenderTargetView", "staged": true},
-        {"name": "CreateDepthStencilView", "staged": true},
-        {"name": "CreateSampler", "staged": true},
-        {"name": "CopyDescriptors", "staged": true},
-        {"name": "CopyDescriptorsSimple", "staged": true}
+        {"name": "CreateConstantBufferView", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV"}}]},
+        {"name": "CreateShaderResourceView", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV"}}]},
+        {"name": "CreateUnorderedAccessView", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV"}}]},
+        {"name": "CreateRenderTargetView", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_RTV"}}]},
+        {"name": "CreateDepthStencilView", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_DSV"}}]},
+        {"name": "CreateSampler", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER"}}]},
+        {"name": "CopyDescriptors", "staged": true, "params": [
+          {"name": "pDestDescriptorRangeStarts", "cpu_descriptor": {"heap": "self.DescriptorHeapsType", "count": "self.pDestDescriptorRangeSizes ? self.pDestDescriptorRangeSizes[_i] : 1", "total_equals": "pSrcDescriptorRangeStarts"}},
+          {"name": "pSrcDescriptorRangeStarts", "cpu_descriptor": {"heap": "self.DescriptorHeapsType", "count": "self.pSrcDescriptorRangeSizes ? self.pSrcDescriptorRangeSizes[_i] : 1"}}
+        ]},
+        {"name": "CopyDescriptorsSimple", "staged": true, "params": [
+          {"name": "DestDescriptorRangeStart", "cpu_descriptor": {"heap": "self.DescriptorHeapsType", "count": "self.NumDescriptors"}},
+          {"name": "SrcDescriptorRangeStart", "cpu_descriptor": {"heap": "self.DescriptorHeapsType", "count": "self.NumDescriptors"}}
+        ]}
       ]
     },
     {
       "name": "ID3D12Device8",
       "methods": [
-        {"name": "CreateSamplerFeedbackUnorderedAccessView", "staged": true}
+        {"name": "CreateSamplerFeedbackUnorderedAccessView", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV"}}]}
       ]
     },
     {
       "name": "ID3D12Device11",
       "methods": [
-        {"name": "CreateSampler2", "staged": true}
+        {"name": "CreateSampler2", "staged": true, "params": [{"name": "DestDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER"}}]}
       ]
     },
     {
@@ -618,10 +624,18 @@
             {
               "name": "pRenderTargetDescriptors",
               "index": 1,
-              "count": "RTsSingleHandleToDescriptorRange ? 1 : NumRenderTargetDescriptors"
-            }
+              "count": "RTsSingleHandleToDescriptorRange ? 1 : NumRenderTargetDescriptors",
+              "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_RTV",
+                                 "count": "self.RTsSingleHandleToDescriptorRange ? self.NumRenderTargetDescriptors : 1",
+                                 "present_if": "self.NumRenderTargetDescriptors != 0"}
+            },
+            {"name": "pDepthStencilDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_DSV"}}
           ]
-        }
+        },
+        {"name": "ClearDepthStencilView", "params": [{"name": "DepthStencilView", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_DSV"}}]},
+        {"name": "ClearRenderTargetView", "params": [{"name": "RenderTargetView", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_RTV"}}]},
+        {"name": "ClearUnorderedAccessViewUint", "params": [{"name": "ViewCPUHandle", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV"}}]},
+        {"name": "ClearUnorderedAccessViewFloat", "params": [{"name": "ViewCPUHandle", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV"}}]}
       ]
     },
     {
@@ -640,7 +654,7 @@
       "name": "ID3D12GraphicsCommandList4",
       "staged_methods": true,
       "methods": [
-        {"name": "BeginRenderPass", "params": [{"name": "NumRenderTargets", "slot_range": {"limit": "D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT"}}]}
+        {"name": "BeginRenderPass", "params": [{"name": "NumRenderTargets", "slot_range": {"limit": "D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT"}}, {"name": "pRenderTargets", "cpu_descriptor": {"present_if": "self.NumRenderTargets != 0"}}]}
       ]
     },
     {"name": "ID3D12GraphicsCommandList5", "staged_methods": true},
@@ -1236,6 +1250,18 @@
       "name": "D3D12_CPU_DESCRIPTOR_HANDLE",
       "fields": [
         {"index": 0, "host_address": true}
+      ]
+    },
+    {
+      "name": "D3D12_RENDER_PASS_RENDER_TARGET_DESC",
+      "fields": [
+        {"name": "cpuDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_RTV"}}
+      ]
+    },
+    {
+      "name": "D3D12_RENDER_PASS_DEPTH_STENCIL_DESC",
+      "fields": [
+        {"name": "cpuDescriptor", "cpu_descriptor": {"heap": "D3D12_DESCRIPTOR_HEAP_TYPE_DSV"}}
       ]
     },
     {

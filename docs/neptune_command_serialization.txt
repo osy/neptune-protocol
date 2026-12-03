@@ -196,6 +196,15 @@ serialized as the host's `uint64_t` address.  The guest holds it through
 `npt_guest_host_address_to_wire`, so a 32-bit guest can map host addresses
 into values it can hold; the host side is unchanged.
 
+The host does not take such an address on trust: the back end writes or
+reads descriptors through it.  Every input that carries one says, with the
+overlay's `cpu_descriptor`, the descriptor heap type it must name and how
+many descriptors the call reaches from it, and the host decoder refuses the
+call unless each lies inside a live descriptor heap of that type, at a
+descriptor boundary, whole range included -- dropping it, or failing the
+stream when it owes a reply, as for an unknown object id.  The wire is
+unchanged.
+
 ### COM Handles
 
 When a command parameter is an input object handle, a `uint64_t` object id

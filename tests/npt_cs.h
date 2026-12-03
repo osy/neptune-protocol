@@ -352,6 +352,22 @@ npt_cs_handle_note_miss(struct npt_dispatch_context *ctx)
    (void)ctx;
 }
 
+/* The roundtrip tests send arbitrary handle values; every one passes. */
+static inline bool
+npt_cs_cpu_descriptors_valid(struct npt_dispatch_context *ctx, uint64_t ptr,
+                             uint32_t heap_type, uint64_t count)
+{
+   (void)ctx, (void)ptr, (void)heap_type, (void)count;
+   return true;
+}
+
+static inline void
+npt_cs_cpu_descriptor_refused(struct npt_dispatch_context *ctx,
+                              const char *call, bool owes_reply)
+{
+   (void)ctx, (void)call, (void)owes_reply;
+}
+
 static inline void
 npt_cs_handle_register_guest_id(struct npt_dispatch_context *ctx,
                                 npt_object_id guest_id,

@@ -153,6 +153,17 @@
             { "type": "string" }
           ]
         },
+        "cpu_descriptor": {
+          "type": "object",
+          "description": "Required, with 'heap', on every input that carries a D3D12 CPU descriptor handle (a structure with a host_address member): a call's parameter -- a value, a pointer to one, or a counted array -- or a structure's member.  A pointer to structures holding one takes only 'present_if'. The handle is a host address the back end writes or reads descriptors through, so the host decoder refuses the call unless each handle lies inside a live descriptor heap of type 'heap', at a descriptor boundary, with all 'count' descriptors from it inside the heap: the call is dropped, or the stream fails when the call owes a reply, as for an unknown object id. Expressions are C; 'self.' names the enclosing structure or the call's parameters and '_i' an array element's index. The wire is unchanged.",
+          "properties": {
+            "heap": {"type": "string", "description": "The D3D12_DESCRIPTOR_HEAP_TYPE the handle must name a heap of: a constant or an expression."},
+            "count": {"type": "string", "description": "Descriptors the back end reaches from the handle (default 1). A handle with a count of 0 is not checked."},
+            "present_if": {"type": "string", "description": "When this holds, an absent pointer or array is refused too (OMSetRenderTargets' render targets while their count is nonzero)."},
+            "total_equals": {"type": "string", "description": "Another CPU descriptor array parameter whose counts must sum to the same total as this one's (CopyDescriptors' destination and source ranges)."}
+          },
+          "additionalProperties": false
+        },
         "storage_member": {
           "type": "string",
           "description": "Only valid on an anonymous union field the overlay lays over a single member the vendor headers declare (e.g. D3D12_STATE_SUBOBJECT's 'const void *pDesc'). Names that member, which must also appear as one of the union's arms. Generated code reaches every arm by reinterpreting the member's storage, so it compiles against the vendor headers (which declare only the member) and against the protocol's own definitions alike."

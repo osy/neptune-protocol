@@ -2783,6 +2783,168 @@ class Gen:
         return self._type_might_contain_handle(ntype)
 
     # ------------------------------------------------------------------
+    # CPU descriptor pass
+    # ------------------------------------------------------------------
+    #
+    # A D3D12 CPU descriptor handle is an address in the host process the
+    # back end writes or reads descriptors through.  Before the call, the
+    # host decoder asks the consumer whether each one the call carries --
+    # a parameter, an array's element, a structure's member --
+    # lies inside a live descriptor heap of the type the overlay's
+    # cpu_descriptor names, with every descriptor the call reaches from
+    # it:
+    #
+    #   bool npt_cs_cpu_descriptors_valid(struct npt_dispatch_context *ctx,
+    #                                     uint64_t ptr, uint32_t heap_type,
+    #                                     uint64_t count)
+    #
+    # A check function per call (npt_check_<call>_cpu_descriptors) and per
+    # structure that holds a handle (npt_check_<T>_cpu_descriptors) answers
+    # false at the first that does not.
+
+    def type_needs_cpu_descriptor_check(self, ntype, _visited=None) -> bool:
+        """Does a value of `ntype` hold a CPU descriptor handle the host
+        passes to the back end, directly or through a member?"""
+        if ntype is None or ntype.manual_codec or \
+                ntype.category not in (Category.STRUCT, Category.UNION):
+            return False
+        cache = self.__dict__.setdefault('_cpud_types', {})
+        key = ntype.name or id(ntype)
+        if key in cache:
+            return cache[key]
+        if _visited is None:
+            _visited = set()
+        if key in _visited:
+            return False
+        _visited.add(key)
+        needs = any(self._field_needs_cpu_descriptor_check(f, _visited)
+                    for f in ntype.fields)
+        if ntype.name:
+            cache[key] = needs
+        return needs
+
+    def _field_needs_cpu_descriptor_check(self, field, _visited=None):
+        if field.output and not field.input:
+            return False
+        if field.cpu_descriptor and 'heap' in field.cpu_descriptor:
+            return True
+        return self.type_needs_cpu_descriptor_check(field.type_ref, _visited)
+
+    def params_need_cpu_descriptor_check(self, params) -> bool:
+        return self.is_host and any(
+            self._field_needs_cpu_descriptor_check(p) for p in params)
+
+    @staticmethod
+    def _cpud_total_var(name):
+        return f'_cpud_total_{name}'
+
+    def cpu_descriptor_check_params(self, params, prefix: str) -> str:
+        """The body of a call's check function: each parameter's check,
+        then the totals the overlay pairs (total_equals)."""
+        pairs = [(p.name, p.cpu_descriptor['total_equals']) for p in params
+                 if p.cpu_descriptor and 'total_equals' in p.cpu_descriptor]
+        totals = sorted({n for pair in pairs for n in pair})
+        out = [f'    uint64_t {self._cpud_total_var(n)} = 0;' for n in totals]
+        for p in params:
+            code = self.cpu_descriptor_check_field(
+                p, prefix, total=p.name in totals)
+            if code.strip():
+                out.append(code)
+        for a, b in pairs:
+            out += [f'    /* Copied ranges hold as many descriptors on both '
+                    f'sides. */',
+                    f'    if ({self._cpud_total_var(a)} != '
+                    f'{self._cpud_total_var(b)})',
+                    f'        return false;']
+        return '\n'.join(out)
+
+    def cpu_descriptor_check_field(self, field: NptField, prefix: str,
+                                   indent: int = 1,
+                                   total: bool = False) -> str:
+        """Lines that return false when `field` holds a CPU descriptor
+        handle outside the heaps the call may name."""
+        inner = self._anonymous_inner_fields(field)
+        if inner is not None:
+            arm_prefix = prefix
+            if field.type_ref.category == Category.UNION:
+                arm_prefix = self._anon_union_arm_prefix(field, prefix,
+                                                         const=True)
+            return '\n'.join(c for c in
+                             (self.cpu_descriptor_check_field(f, arm_prefix,
+                                                              indent)
+                              for f in inner) if c)
+        if not self._field_needs_cpu_descriptor_check(field):
+            return ''
+        lines = self._cpu_descriptor_check_impl(field, prefix, total)
+        return self._wrap_condition(field, lines, prefix, indent)
+
+    def _cpu_descriptor_check_impl(self, field, prefix, total):
+        acc = self._acc(field, prefix)
+        sib = self._sibling_prefix(prefix)
+        ann = field.cpu_descriptor
+        is_array = field.indirection == 1 and field.count is not None
+        if ann and 'heap' in ann:
+            heap = ann['heap'].replace('self.', sib)
+            count = ann.get('count', '1').replace('self.', sib)
+
+            def valid(elem):
+                return (f'npt_cs_cpu_descriptors_valid(ctx, '
+                        f'(uint64_t){elem}.ptr, (uint32_t)({heap}), '
+                        f'(uint64_t)({count}))')
+
+            absent = []
+            if 'present_if' in ann:
+                cond = ann['present_if'].replace('self.', sib)
+                absent = [f'if (!{acc} && ({cond}))', '    return false;']
+            if field.indirection == 0:
+                return [f'if (!{valid(acc)})', '    return false;']
+            if not is_array:
+                return absent + [f'if ({acc} && !{valid("(*" + acc + ")")})',
+                                 '    return false;']
+            n = self._get_count_expr(field, prefix)
+            body = [f'    if (!{valid(acc + "[_i]")})',
+                    f'        return false;']
+            if total:
+                body.append(f'    {self._cpud_total_var(field.name)} += '
+                            f'(uint64_t)({count});')
+            return absent + [
+                f'if ({acc}) {{',
+                f'    for (uint32_t _i = 0; _i < (uint32_t)({n}); _i++) {{',
+                *('    ' + b for b in body),
+                f'    }}',
+                f'}}']
+
+        # A structure that holds a handle, as a value, through a pointer,
+        # or as an array of them.
+        fn = f'npt_check_{field.type_name}_cpu_descriptors'
+        absent = []
+        if field.cpu_descriptor and 'present_if' in field.cpu_descriptor:
+            cond = field.cpu_descriptor['present_if'].replace('self.', sib)
+            absent = [f'if (!{acc} && ({cond}))', '    return false;']
+        if field.indirection == 0 and field.is_fixed_array:
+            n = self._get_count_expr(field, prefix)
+            return [f'for (uint32_t _i = 0; _i < (uint32_t)({n}); _i++) {{',
+                    f'    if (!{fn}(ctx, &{acc}[_i]))',
+                    f'        return false;',
+                    f'}}']
+        if field.indirection == 0:
+            return [f'if (!{fn}(ctx, &{acc}))', '    return false;']
+        if is_array:
+            n = self._get_count_expr(field, prefix)
+            return absent + [
+                f'if ({acc}) {{',
+                f'    for (uint32_t _i = 0; _i < (uint32_t)({n}); _i++) {{',
+                f'        if (!{fn}(ctx, &{acc}[_i]))',
+                f'            return false;',
+                f'    }}',
+                f'}}']
+        if field.indirection == 1:
+            return absent + [f'if ({acc} && !{fn}(ctx, {acc}))',
+                             '    return false;']
+        raise ValueError(f'{self._context}: {field.name}: a CPU descriptor '
+                         f'handle the host decoder cannot reach')
+
+    # ------------------------------------------------------------------
     # Helpers for dispatch / template code generation
     # ------------------------------------------------------------------
 
