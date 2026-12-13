@@ -502,7 +502,7 @@
         {"name": "Map",                 "skip_default": true},
         {"name": "Unmap",               "skip_default": true},
         {"name": "WriteToSubresource",  "skip_default": true},
-        {"name": "ReadFromSubresource", "skip_default": true}
+        {"name": "ReadFromSubresource", "unsupported": true}
       ]
     },
     {
@@ -558,6 +558,12 @@
       ]
     },
     {
+      "name": "IDXGISurface1",
+      "methods": [
+        {"name": "GetDC", "unsupported": true}
+      ]
+    },
+    {
       "name": "IDXGIOutputDuplication",
       "methods": [
         {"name": "MapDesktopSurface", "unsupported": true}
@@ -579,6 +585,7 @@
     {
       "name": "ID3D12VersionedRootSignatureDeserializer",
       "methods": [
+        {"name": "GetRootSignatureDescAtVersion", "unsupported": true},
         {"name": "GetUnconvertedRootSignatureDesc", "unsupported": true}
       ]
     },
@@ -1401,7 +1408,8 @@
     {
       "name": "ID3D11Device3",
       "methods": [
-        {"name": "GetImmediateContext3", "canonical": "memo"}
+        {"name": "GetImmediateContext3", "canonical": "memo"},
+        {"name": "ReadFromSubresource", "unsupported": true}
       ]
     },
     {

@@ -159,26 +159,90 @@ class Gen:
         whole: every early return in an output's decode is a failure."""
         return code.replace('return;', 'return false;')
 
-    def reply_decode_outputs(self, output_params,
+    def reply_unserializable(self, output_params,
+                             canonical: bool = False):
+        """The first output a reply cannot carry -- it has no wire form,
+        the call requires it, and nothing makes it conditional -- or None.
+        A call with one cannot succeed over the wire."""
+        for p in output_params:
+            self._decode_refusals = 0
+            self.decode_output_param(p, '', canonical=canonical)
+            if (self._decode_refusals and p.condition is None
+                    and self._presence_bit(p) is None):
+                return p
+        return None
+
+    @staticmethod
+    def unserializable_ret(return_type, var: str = '*ret') -> str:
+        """The value a call that cannot go over the wire answers, as the
+        default thunk of an unsupported method does: E_NOTIMPL, or zero."""
+        if return_type == 'HRESULT':
+            return f'{var} = (HRESULT)0x80004001 /* E_NOTIMPL */;'
+        return f'memset(&{var}, 0, sizeof({var}));'
+
+    def reply_decode_outputs(self, output_params, return_type,
                              canonical: bool = False) -> str:
         """Guest: decode a reply's outputs into the caller's, then say
         whether they are whole.  They are not when any decode met a
         malformed reply: an early return, or a fault it only flagged (an
         array count that is not the one the call fixes, a read past the
-        window), which leaves the decoder fatal."""
+        window), which leaves the decoder fatal.  A reply that cannot
+        carry an output (reply_unserializable) fails as E_NOTIMPL."""
+        bad = self.reply_unserializable(output_params, canonical)
+        if bad is not None:
+            lines = [f'    /* {bad.name} has no wire form: no reply can carry '
+                     f'it, so the call fails. */']
+            if self.has_return(return_type):
+                lines.append('    if (ret) ' + self.unserializable_ret(
+                    return_type, '*ret'))
+            lines.append('    return false;')
+            return '\n'.join(lines)
         parts = []
         for p in output_params:
-            self._decode_refusals = 0
             code = self.if_present(p, self.decode_output_param(
                 p, '', canonical=canonical))
             parts.append(self.bool_returns(code))
-            if (self._decode_refusals and p.condition is None
-                    and self._presence_bit(p) is None):
-                # The output has no wire form and the decoder returns
-                # there whatever the reply holds: nothing after it runs.
-                return '\n'.join(parts)
         parts.append('    return !npt_cs_decoder_get_fatal(dec);')
         return '\n'.join(parts)
+
+    def require_reply_serializable(self, output_params,
+                                   canonical: bool = False) -> str:
+        """A method on the wire must have a reply that can carry its
+        outputs: one that cannot is marked unsupported in the overlay,
+        so that it has no command and its default thunk fails it without
+        going to the host.  (A top-level function has no such mark and
+        fails in its call instead, see call_unserializable.)"""
+        bad = self.reply_unserializable(output_params, canonical)
+        if bad is not None:
+            raise ValueError(
+                f'{self._context}: output {bad.name} has no wire form, so '
+                f'no reply can carry it: mark the method unsupported in '
+                f'the overlay')
+        return ''
+
+    def call_unserializable(self, params, return_type) -> str:
+        """Guest: the body of a call whose reply cannot carry one of its
+        outputs (reply_unserializable): it fails without going to the
+        host, its outputs zeroed, as an unsupported method's default
+        thunk does."""
+        lines = [f'(void)ring;']
+        lines += [f'(void){p.name};' for p in params]
+        for p in params:
+            if p.output and not p.input:
+                lines.append(self._zero_output_handle(p)
+                             if self.is_output_com_handle(p)
+                             else self._zero_output(p))
+        lines += ['static bool _logged;',
+                  'if (!_logged) {',
+                  '    _logged = true;',
+                  f'    npt_log("{self._context}: an output has no wire form; '
+                  f'failing the call");',
+                  '}']
+        if self.has_return(return_type):
+            lines += [f'{return_type} _ret;',
+                      self.unserializable_ret(return_type, '_ret'),
+                      'return _ret;']
+        return '\n'.join(f'    {l}' for l in lines if l)
 
     def _inout_snapshot_type(self, field) -> Optional[str]:
         """The type an in/out parameter's value is kept in across the call

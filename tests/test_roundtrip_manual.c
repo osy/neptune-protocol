@@ -16,6 +16,7 @@
 #include "npt_test_harness.h"
 
 int npt_test_log_count;
+int npt_test_submit_count;
 uint64_t npt_test_host_address_offset;
 const uint8_t *npt_test_reply_data;
 size_t npt_test_reply_size;
@@ -1028,32 +1029,6 @@ static int test_manual_dispatch_Map(void)
     return result;
 }
 
-static int test_manual_dispatch_GetRootSignatureDescAtVersion(void)
-{
-    /* CMD body: int32 convertToVersion enum */
-    uint8_t cmd_buf[32] = {0};
-    struct npt_cs_encoder enc = npt_test_encoder_init(cmd_buf, sizeof(cmd_buf));
-    int32_t version = 1; /* D3D_ROOT_SIGNATURE_VERSION_1 */
-    npt_encode_int32_t(&enc, &version);
-    size_t cmd_size = npt_test_encoder_written(&enc, cmd_buf);
-
-    struct npt_cs_decoder dec = npt_test_decoder_init(cmd_buf, cmd_size);
-    struct npt_command_ID3D12VersionedRootSignatureDeserializer_GetRootSignatureDescAtVersion args = {0};
-    npt_decode_ID3D12VersionedRootSignatureDeserializer_GetRootSignatureDescAtVersion_args_temp(
-        &dec, &args);
-
-    int result = args.ppDesc ? 0 : -1;
-    if (result) {
-        fprintf(stderr, "FAIL: GetRootSignatureDescAtVersion ppDesc not allocated\n");
-    }
-    /* Reply encoder is "unsized fatal" by design (encoder cannot serialize
-     * a nested D3D12_VERSIONED_ROOT_SIGNATURE_DESC**); the dispatcher fix
-     * only guarantees the dispatch decode path no longer hands a NULL
-     * ppDesc to the original D3D12 call.  Don't drive the reply encoder. */
-    npt_test_cleanup(&dec);
-    return result;
-}
-
 /* Helper: build a CMD body shared by both root-signature-deserializer
  * top-level functions (same param shape).  Empty blob (count=0), zero
  * size, present IID with a recognisable pattern. */
@@ -1986,27 +1961,6 @@ static int test_manual_bounds_empty_placeholder(void)
     return result;
 }
 
-/* An output buffer of a size the wire does not describe cannot be backed,
- * so ReadFromSubresource is rejected rather than run into a placeholder. */
-static int test_manual_bounds_unsized_output(void)
-{
-    uint8_t buf[64];
-    struct npt_cs_encoder enc = npt_test_encoder_init(buf, sizeof(buf));
-    UINT pitch = 1024, depth_pitch = 1024 * 1024, sub = 0;
-    npt_encode_UINT(&enc, &pitch);
-    npt_encode_UINT(&enc, &depth_pitch);
-    npt_encode_com_handle(&enc, 0);
-    npt_encode_UINT(&enc, &sub);
-    npt_encode_simple_pointer(&enc, NULL);
-    struct npt_cs_decoder dec =
-        npt_test_decoder_init(buf, npt_test_encoder_written(&enc, buf));
-    struct npt_command_ID3D11Device3_ReadFromSubresource args = {0};
-    npt_decode_ID3D11Device3_ReadFromSubresource_args_temp(&dec, &args);
-    int result = expect_fatal("ReadFromSubresource unsized pDstData", &dec, true);
-    npt_test_cleanup(&dec);
-    return result;
-}
-
 /* ------------------------------------------------------------------ */
 /* Optional outputs                                                    */
 /* ------------------------------------------------------------------ */
@@ -2548,7 +2502,6 @@ static const struct manual_test_entry manual_tests[] = {
     { "bounds: binding run inside the slot table", test_manual_bounds_slot_range },
     { "bounds: reply output within its allocation", test_manual_bounds_reply_capacity },
     { "bounds: inline initial data rejected", test_manual_bounds_initial_data },
-    { "bounds: unsized output buffer rejected", test_manual_bounds_unsized_output },
     { "bounds: count product saturates", test_manual_bounds_product_saturates },
     { "bounds: root constants inside the root signature", test_manual_bounds_root_constants },
     { "bounds: UAVs after the render targets", test_manual_bounds_uav_after_rtvs },
@@ -2569,8 +2522,6 @@ static const struct manual_test_entry manual_tests[] = {
     { "dispatch honours cmd_size", test_manual_dispatch_cmd_size },
     { "dispatch ID3D12Resource::Map",
       test_manual_dispatch_Map },
-    { "dispatch ID3D12VersionedRootSignatureDeserializer::GetRootSignatureDescAtVersion",
-      test_manual_dispatch_GetRootSignatureDescAtVersion },
     { "dispatch D3D12CreateRootSignatureDeserializer",
       test_manual_dispatch_D3D12CreateRootSignatureDeserializer },
     { "dispatch D3D12CreateVersionedRootSignatureDeserializer",

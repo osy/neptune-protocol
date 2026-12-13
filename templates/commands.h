@@ -514,12 +514,13 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}size_t _ref_cap\
 % elif _has_ret:
     if (ret) npt_decode_${method.return_type}(dec, ret);
 % endif
-${GEN.reply_decode_outputs(output_params, canonical=_canonical)}
+${GEN.reply_decode_outputs(output_params, method.return_type, canonical=_canonical)}
 }
 
 % endif
 ## Guest-side submit/async/call wrappers
 % if IS_GUEST:
+${GEN.require_reply_serializable(output_params, canonical=_canonical)}\
 <%
     call_ret = GEN.ret_type_str(method.return_type)
     fallback_ret = ''
@@ -1045,7 +1046,7 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}${func.return_type
 % elif _has_ret:
     if (ret) npt_decode_${func.return_type}(dec, ret);
 % endif
-${GEN.reply_decode_outputs(output_params)}
+${GEN.reply_decode_outputs(output_params, func.return_type)}
 }
 
 % endif
@@ -1129,6 +1130,12 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}${GEN.c_type(p)} ${p.name}\
 % endfor
 )
 {
+% if GEN.reply_unserializable(output_params) is not None:
+    /* No reply can carry this call's outputs (Gen.reply_unserializable):
+     * fail it here rather than have the host run it for nothing. */
+${GEN.call_unserializable(all_params, func.return_type)}
+}
+% else:
     struct npt_ring_submit_command submit;
 <%
     reply_args = [p.name for p in output_params]
@@ -1174,6 +1181,7 @@ ${_failed}
     }
 % endif
 }
+% endif
 
 % endif
 % endfor

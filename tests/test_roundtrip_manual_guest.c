@@ -866,6 +866,49 @@ static int test_guest_failed_call_keeps_inout(void)
     return 0;
 }
 
+/* A call whose reply has no wire form for one of its outputs cannot
+ * succeed, so it fails with E_NOTIMPL without going to the host, its
+ * object NULL: D3D12CreateRootSignatureDeserializer, whose deserializer
+ * lives in the host.  (A method like it is marked unsupported instead,
+ * and has no command at all.)  Its reply decoder, given an S_OK reply,
+ * fails it the same way. */
+static int test_guest_unserializable_reply_fails_call(void)
+{
+    const uint8_t blob[4] = {0};
+    const IID iid = {0};
+    void *deserializer = (void *)(uintptr_t)0x77;
+    const int submits_before = npt_test_submit_count;
+    HRESULT hr = npt_call_D3D12CreateRootSignatureDeserializer(
+        NULL, blob, sizeof(blob), &iid, &deserializer);
+    const int submits = npt_test_submit_count - submits_before;
+    int failures = 0;
+    if (hr != (HRESULT)0x80004001 /* E_NOTIMPL */ || deserializer ||
+        submits) {
+        fprintf(stderr, "FAIL: D3D12CreateRootSignatureDeserializer: hr "
+                "0x%08x, object %p, %d command(s) sent; want E_NOTIMPL, NULL "
+                "and none\n", (unsigned)hr, deserializer, submits);
+        failures++;
+    }
+
+    uint8_t reply[64];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    put_reply_header(&enc, NPT_CMD_TYPE_TOPLEVEL(3, 1), 0);
+    struct npt_cs_decoder dec =
+        npt_test_decoder_init(reply, npt_test_encoder_written(&enc, reply));
+    hr = 0;
+    deserializer = NULL;
+    bool whole = npt_decode_D3D12CreateRootSignatureDeserializer_reply(
+        &dec, &deserializer, &hr);
+    npt_test_cleanup(&dec);
+    if (whole || hr != (HRESULT)0x80004001) {
+        fprintf(stderr, "FAIL: D3D12CreateRootSignatureDeserializer reply "
+                "decoder on S_OK: whole %d, hr 0x%08x; want a failure and "
+                "E_NOTIMPL\n", whole, (unsigned)hr);
+        failures++;
+    }
+    return failures ? -1 : 0;
+}
+
 /* D3D11CreateDevice's command asking for every output, and the window
  * the guest reserves for its reply, for the host's half in
  * test_roundtrip_manual.c. */
@@ -1030,6 +1073,8 @@ static const struct guest_manual_test_entry guest_manual_tests[] = {
       test_guest_failed_call_keeps_inout },
     { "guest call on a cut reply drops the object ids it minted",
       test_guest_cut_reply_drops_object_ids },
+    { "guest call fails, unsent, when no reply can carry an output",
+      test_guest_unserializable_reply_fails_call },
 };
 
 #define GUEST_MANUAL_TEST_COUNT \

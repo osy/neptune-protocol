@@ -314,11 +314,15 @@ npt_ring_submit_command_init(struct npt_ring *ring,
    return &submit->enc;
 }
 
+/* Counted: tests assert that a call does or does not go to the host. */
+extern int npt_test_submit_count;
+
 static inline void
 npt_ring_submit_command(struct npt_ring *ring,
                         struct npt_ring_submit_command *submit)
 {
    (void)ring; (void)submit;
+   npt_test_submit_count++;
 }
 
 /* The reply a synchronous call gets: what a test sets here, cut at the
