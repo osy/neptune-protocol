@@ -13,6 +13,22 @@
 #include "npt_protocol_host.h"
 #include "npt_protocol_transport.h"
 
+#if !defined(NPT_WA_FLAGS_PRESENT) || !defined(NPT_WA_STREAM_OUTPUT_GAPS)
+#error "npt_protocol_transport.h defines the workaround bits for both ends"
+#endif
+
+/* A consumer's own copy of the workaround bits, as virglrenderer's
+ * npt_library.h and Mesa's npt_workaround.h have them, must still compile
+ * beside the transport header's until it is dropped: the same values,
+ * token for token. */
+#define NPT_WA_FLAGS_PRESENT                     (1u << 31) /* host wrote the word */
+#define NPT_WA_WIDEN_SCALAR_VS_INPUT_MASK        (1u << 0)  /* scalar .x IA VS input -> .xy */
+#define NPT_WA_TYPE_VS_INPUT_FROM_VERTEX_FORMAT  (1u << 1)  /* VS ISGN comp type from bound format */
+#define NPT_WA_LINEARIZE_NOPERSPECTIVE_PS_INPUT  (1u << 2)  /* dcl_input_ps noperspective -> linear */
+#define NPT_WA_FILL_PS_INPUT_COVERAGE_UNDER_TIR  (1u << 3)  /* PS vCoverage = the forced count's mask */
+#define NPT_WA_OM_SAMPLE_MASK_WITHOUT_TARGETS    (1u << 4)  /* sample mask ignored with no target bound */
+#define NPT_WA_STREAM_OUTPUT_GAPS                (1u << 5)  /* SO decl gaps refused; SO without a GS dropped */
+
 static int g_fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); g_fails++; } } while (0)
 
@@ -33,6 +49,21 @@ main(void)
    memset(list, 0, sizeof(list));
    const uint32_t level = 0xb100, flags = 0xff7;
    const uint8_t odd[5] = { 1, 2, 3, 4, 5 };
+
+   /* The workaround bits are one each, and the word's written-marker is
+    * none of them. */
+   const uint32_t wa[] = {
+      NPT_WA_WIDEN_SCALAR_VS_INPUT_MASK, NPT_WA_TYPE_VS_INPUT_FROM_VERTEX_FORMAT,
+      NPT_WA_LINEARIZE_NOPERSPECTIVE_PS_INPUT,
+      NPT_WA_FILL_PS_INPUT_COVERAGE_UNDER_TIR,
+      NPT_WA_OM_SAMPLE_MASK_WITHOUT_TARGETS, NPT_WA_STREAM_OUTPUT_GAPS,
+   };
+   uint32_t seen = 0;
+   for (unsigned i = 0; i < sizeof(wa) / sizeof(wa[0]); i++) {
+      CHECK(wa[i] && !(wa[i] & (wa[i] - 1)) && !(seen & wa[i]));
+      seen |= wa[i];
+   }
+   CHECK(!(seen & NPT_WA_FLAGS_PRESENT));
 
    CHECK(sizeof(struct npt_capset_d3d_entry) == 8);
    CHECK(npt_capset_d3d_next(list, 0, NULL) == NULL);
