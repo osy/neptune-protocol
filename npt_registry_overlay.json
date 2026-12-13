@@ -1314,7 +1314,14 @@
     {
       "name": "IDXGIObject",
       "methods": [
-        {"name": "GetParent", "canonical": "memo"}
+        {"name": "GetParent", "canonical": "memo"},
+        {"name": "GetPrivateData", "params": [{"name": "pData", "optional": true}]}
+      ]
+    },
+    {
+      "name": "ID3D12ShaderCacheSession",
+      "methods": [
+        {"name": "FindValue", "params": [{"name": "pValue", "optional": true}]}
       ]
     },
     {

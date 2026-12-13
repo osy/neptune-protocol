@@ -568,6 +568,29 @@ def _parse_method(raw, index):
     )
 
 
+def presence_params(params):
+    """The outputs a call's presence word covers, in parameter order (bit
+    i names the i-th), or [] when the call carries no presence word.
+
+    The word covers the outputs only the reply carries: output-only
+    parameters other than output COM handles (a T ** handle already says
+    whether it is wanted, by the id 0 or the count 0 it carries in the
+    command).  A call has one when such an output can be left out of the
+    window the guest sizes: one the API lets the caller leave NULL, or a
+    counted array, whose room the guest reserves only for a non-NULL
+    pointer.  On such a call it covers every output of that kind,
+    optional or not, so the reply holds exactly the outputs the caller
+    asked for.  An in/out parameter is not covered: its input says
+    whether it is present.  tools/npt_testgen.py imports this rule."""
+    covered = [p for p in params
+               if p.output and not p.input
+               and not (p.is_com_handle and p.indirection == 2)]
+    if not any(p.optional or (p.count is not None and not p.is_fixed_array)
+               for p in covered):
+        return []
+    return covered
+
+
 def canonical_default(method_name):
     """NptMethod.canonical for a method that returns a COM object and has
     no annotation: false for Create*/Open* (new objects by the COM naming
@@ -1110,6 +1133,33 @@ class TypeRegistry:
                         f"{iface.name}::{m.name} returns a pointer, which "
                         f"has no wire form: mark it unsupported or "
                         f"skip_default in the overlay")
+                self._validate_presence(f'{iface.name}::{m.name}', m.params)
+        for func in self.functions:
+            self._validate_presence(func.name, func.params)
+
+    @staticmethod
+    def _validate_presence(context, params):
+        """A call's presence word (presence_params) is one uint32_t, and a
+        covered output the caller left out reaches the back end as NULL
+        when optional: no other parameter may take its count from it, or
+        the host would read the count through that NULL."""
+        covered = presence_params(params)
+        if len(covered) > 32:
+            raise ValueError(
+                f"{context}: {len(covered)} outputs need a presence bit; "
+                f"the presence word holds 32")
+        names = {p.name for p in covered if p.optional}
+        for p in params:
+            for count in (p.count, p.count_output):
+                if not isinstance(count, str):
+                    continue
+                refs = set(_COUNT_IDENT_RE.findall(count)) & names
+                if refs:
+                    raise ValueError(
+                        f"{context}: {p.name} takes its count from the "
+                        f"optional output {sorted(refs)[0]}, which the "
+                        f"host passes on as NULL when the caller leaves "
+                        f"it out")
 
     def _validate_canonical(self):
         """Resolve NptMethod.canonical for every method that returns a COM

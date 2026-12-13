@@ -46,6 +46,7 @@ npt_testgen = custom_target(
   ],
   depend_files: [
     npt_json_files,
+    files('../tools/npt_registry.py'),
   ],
   build_by_default: true,
 )

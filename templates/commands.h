@@ -35,6 +35,7 @@ def method_full_name(iface_name, method_name):
 <%
     fname = method_full_name(iface.name, method.name)
     GEN.set_context(f'{iface.name}::{method.name}')
+    GEN.begin_call(method.params)
     input_params = [p for p in method.params if p.input]
     output_params = [p for p in method.params if p.output]
     _has_ret = GEN.has_return(method.return_type)
@@ -85,6 +86,11 @@ struct npt_command_${fname} {
     struct npt_wire_object_ref *_refs_${p.name};
 % endif
 % endfor
+% if GEN.has_presence():
+    /* Presence word: bit i set when the caller wants the i-th output it
+     * covers (npt_registry.presence_params). */
+    uint32_t _present;
+% endif
 % if _has_ret:
     ${method.return_type} ret;
 % endif
@@ -112,6 +118,9 @@ void\
     const int max_mode = 0;
     (void)max_mode;  /* unused when the command has no struct/union inputs */
     size_t cmd_size = sizeof(struct npt_command_header);
+% if GEN.has_presence():
+    cmd_size += sizeof(uint32_t);  /* presence word */
+% endif
 % for p in all_params:
 ${GEN.sizeof_input_param(p, '', 'cmd_size')}
 % endfor
@@ -141,6 +150,9 @@ ${p.name}${',' if i < len(all_params) - 1 else ''}\
         .cmd_size = _cmd_size,
     };
     npt_cs_encoder_write(enc, sizeof(_hdr), &_hdr, sizeof(_hdr));
+% if GEN.has_presence():
+${GEN.presence_encode(all_params)}
+% endif
 % for p in all_params:
 ${GEN.encode_input_param(p, '')}
 % endfor
@@ -171,7 +183,7 @@ void\
     cmd_size += ${GEN.reply_payload_size_expr(method.return_type)};
 % endif
 % for p in all_params:
-${GEN.sizeof_output_param(p, '', 'cmd_size', canonical=_canonical)}
+${GEN.if_present(p, GEN.sizeof_output_param(p, '', 'cmd_size', canonical=_canonical))}
 % endfor
 % endif
     return cmd_size;
@@ -191,6 +203,10 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_args_temp') + 1)}struct npt_com
 %>\
 % if _count_decls:
 ${_count_decls}
+% endif
+% if GEN.has_presence():
+    /* The outputs the caller wants: the presence word leads the body */
+${GEN.presence_decode('args->')}
 % endif
     /* Decode input parameters from the wire */
 ${_decode_body}
@@ -254,17 +270,21 @@ ${' ' * (len('npt_encode_') + len(fname) + len('_reply') + 1)}const struct npt_c
 % endif
 % for p in output_params:
 % if p.count_output and method.return_type == 'HRESULT':
-    /* ${p.name}: array sized by output count '${p.count_output}'.  On
-     * failure the host may have written the required count but left the
-     * array contents unpopulated, so only encode elements on success. */
-    if ((HRESULT)args->ret >= 0) {
-    ${GEN.encode_output_param(p, 'args->', canonical=_canonical)}
-    } else {
-        npt_encode_array_count(enc, 0);
-    }
+<%
+    _enc = '\n'.join([
+        f'    /* {p.name}: array sized by output count \'{p.count_output}\'.  On',
+        '     * failure the host may have written the required count but left the',
+        '     * array contents unpopulated, so only encode elements on success. */',
+        '    if ((HRESULT)args->ret >= 0) {',
+        '    ' + GEN.encode_output_param(p, 'args->', canonical=_canonical),
+        '    } else {',
+        '        npt_encode_array_count(enc, 0);',
+        '    }'])
+%>\
 % else:
-${GEN.encode_output_param(p, 'args->', canonical=_canonical, failed=('(HRESULT)args->ret < 0' if method.return_type == 'HRESULT' else None))}
+<% _enc = GEN.encode_output_param(p, 'args->', canonical=_canonical, failed=('(HRESULT)args->ret < 0' if method.return_type == 'HRESULT' else None)) %>\
 % endif
+${GEN.if_present(p, _enc, 'args->')}
 % endfor
 % endif
 }
@@ -458,7 +478,7 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}size_t _ref_cap\
     if (ret) npt_decode_${method.return_type}(dec, ret);
 % endif
 % for p in output_params:
-${GEN.decode_output_param(p, '', canonical=_canonical)}
+${GEN.if_present(p, GEN.decode_output_param(p, '', canonical=_canonical))}
 % endfor
 }
 
@@ -599,6 +619,7 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}size_t _ref_cap\
 <%
     fname = func.name
     GEN.set_context(func.name)
+    GEN.begin_call(func.params)
     input_params = [p for p in func.params if p.input]
     output_params = [p for p in func.params if p.output]
     _has_ret = GEN.has_return(func.return_type)
@@ -629,6 +650,11 @@ struct npt_command_${fname} {
     uint32_t _guest_id_count_${p.name};
 % endif
 % endfor
+% if GEN.has_presence():
+    /* Presence word: bit i set when the caller wants the i-th output it
+     * covers (npt_registry.presence_params). */
+    uint32_t _present;
+% endif
 % if _has_ret:
     ${func.return_type} ret;
 % endif
@@ -651,6 +677,9 @@ void\
     const int max_mode = 0;
     (void)max_mode;
     size_t cmd_size = sizeof(struct npt_command_header); /* header only, no UUID */
+% if GEN.has_presence():
+    cmd_size += sizeof(uint32_t);  /* presence word */
+% endif
 % for p in all_params:
 ${GEN.sizeof_input_param(p, '', 'cmd_size')}
 % endfor
@@ -678,6 +707,9 @@ ${p.name}${',' if i < len(all_params) - 1 else ''}\
         .cmd_size = _cmd_size,
     };
     npt_cs_encoder_write(enc, sizeof(_hdr), &_hdr, sizeof(_hdr));
+% if GEN.has_presence():
+${GEN.presence_encode(all_params)}
+% endif
 % for p in all_params:
 ${GEN.encode_input_param(p, '')}
 % endfor
@@ -703,7 +735,7 @@ void\
     cmd_size += ${GEN.reply_payload_size_expr(func.return_type)};
 % endif
 % for p in all_params:
-${GEN.sizeof_output_param(p, '', 'cmd_size')}
+${GEN.if_present(p, GEN.sizeof_output_param(p, '', 'cmd_size'))}
 % endfor
 % endif
     return cmd_size;
@@ -723,6 +755,10 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_args_temp') + 1)}struct npt_com
 %>\
 % if _count_decls:
 ${_count_decls}
+% endif
+% if GEN.has_presence():
+    /* The outputs the caller wants: the presence word leads the body */
+${GEN.presence_decode('args->')}
 % endif
     /* Decode input parameters from the wire */
 ${_decode_body}
@@ -783,17 +819,21 @@ ${' ' * (len('npt_encode_') + len(fname) + len('_reply') + 1)}const struct npt_c
 % endif
 % for p in output_params:
 % if p.count_output and func.return_type == 'HRESULT':
-    /* ${p.name}: array sized by output count '${p.count_output}'.  On
-     * failure the host may have written the required count but left the
-     * array contents unpopulated, so only encode elements on success. */
-    if ((HRESULT)args->ret >= 0) {
-    ${GEN.encode_output_param(p, 'args->')}
-    } else {
-        npt_encode_array_count(enc, 0);
-    }
+<%
+    _enc = '\n'.join([
+        f'    /* {p.name}: array sized by output count \'{p.count_output}\'.  On',
+        '     * failure the host may have written the required count but left the',
+        '     * array contents unpopulated, so only encode elements on success. */',
+        '    if ((HRESULT)args->ret >= 0) {',
+        '    ' + GEN.encode_output_param(p, 'args->'),
+        '    } else {',
+        '        npt_encode_array_count(enc, 0);',
+        '    }'])
+%>\
 % else:
-${GEN.encode_output_param(p, 'args->', failed=('(HRESULT)args->ret < 0' if func.return_type == 'HRESULT' else None))}
+<% _enc = GEN.encode_output_param(p, 'args->', failed=('(HRESULT)args->ret < 0' if func.return_type == 'HRESULT' else None)) %>\
 % endif
+${GEN.if_present(p, _enc, 'args->')}
 % endfor
 % endif
 }
@@ -923,7 +963,7 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}${func.return_type
     if (ret) npt_decode_${func.return_type}(dec, ret);
 % endif
 % for p in output_params:
-${GEN.decode_output_param(p, '')}
+${GEN.if_present(p, GEN.decode_output_param(p, ''))}
 % endfor
 }
 

@@ -16,7 +16,7 @@ from npt_registry import (
     TypeRegistry, NptField, NptMethod,
     Category, PRIMITIVE_WIRE_SIZES, PRIMITIVE_NAMES,
     STRING_TYPES, WSTRING_TYPES,
-    parse_count_expr,
+    parse_count_expr, presence_params,
 )
 
 
@@ -76,6 +76,75 @@ class Gen:
         # The host decoder emitted an unconditional fatal return; nothing
         # after it in the same decode function can run.
         self._decode_ended = False
+        # Presence bit of each output the current call's presence word
+        # covers, by parameter name (begin_call).
+        self._presence_bits: dict = {}
+
+    # ------------------------------------------------------------------
+    # Presence of the outputs a caller asked for
+    # ------------------------------------------------------------------
+
+    def begin_call(self, params):
+        """Start a method's or function's command and reply: note which
+        outputs its presence word covers (npt_registry.presence_params)."""
+        self._presence_bits = {p.name: i for i, p
+                               in enumerate(presence_params(params))}
+        return ''
+
+    def has_presence(self) -> bool:
+        """The current call carries a presence word."""
+        return bool(self._presence_bits)
+
+    def presence_mask(self) -> str:
+        """Every bit the current call's presence word may set."""
+        return f'0x{(1 << len(self._presence_bits)) - 1:x}u'
+
+    def _presence_bit(self, field):
+        bit = self._presence_bits.get(field.name)
+        return None if bit is None else f'(1u << {bit})'
+
+    def presence_encode(self, params) -> str:
+        """Guest: the presence word, from the caller's NULL and non-NULL
+        output pointers.  It leads the command body."""
+        if not self._presence_bits:
+            return ''
+        terms = ' |\n'.join(
+            f'            ({p.name} ? {self._presence_bit(p)} : 0u)'
+            for p in params if p.name in self._presence_bits)
+        return '\n'.join([
+            '    {',
+            '        /* Which outputs the caller asked for. */',
+            '        const uint32_t _present =',
+            f'{terms};',
+            '        npt_encode_uint32_t(enc, &_present);',
+            '    }',
+        ])
+
+    def presence_decode(self, prefix: str) -> str:
+        """Host: read the presence word; a bit past the call's outputs is
+        malformed."""
+        if not self._presence_bits:
+            return ''
+        return '\n'.join([
+            f'    npt_decode_uint32_t(dec, &{prefix}_present);',
+            f'    if ({prefix}_present & ~{self.presence_mask()}) {{',
+            f'        npt_cs_decoder_set_fatal(dec);',
+            f'        return;',
+            f'    }}',
+        ])
+
+    def if_present(self, field, code: str, prefix: str = '') -> str:
+        """Wrap `code` in the condition under which the reply carries
+        `field`: on the guest, the caller's pointer is not NULL; on the
+        host, its presence bit is set.  An output the presence word does
+        not cover is always carried."""
+        bit = self._presence_bit(field)
+        if bit is None or not code.strip():
+            return code
+        cond = (f'{prefix}_present & {bit}' if self.is_host
+                else f'{field.name}')
+        body = [f'    {l}' if l.strip() else l for l in code.split('\n')]
+        return '\n'.join([f'    if ({cond}) {{', *body, '    }'])
 
     # ------------------------------------------------------------------
     # Counted-array bounds checks
@@ -694,6 +763,20 @@ class Gen:
             return ''
         if field.input or not field.output:
             return ''
+        bit = self._presence_bit(field)
+        if bit is not None and field.optional:
+            # An optional output the caller left out reaches the back end
+            # as NULL, as the caller passed it.  A required one is still
+            # backed: the back end may write through it, and the reply
+            # leaves it out (if_present).
+            ind = '    ' * indent
+            return '\n'.join([
+                f'{ind}if ({prefix}_present & {bit}) {{',
+                self._decode_output_alloc(field, prefix, indent + 1),
+                f'{ind}}} else {{',
+                f'{ind}    {self._acc(field, prefix)} = NULL;',
+                f'{ind}}}',
+            ])
         code = self._decode_output_alloc(field, prefix, indent)
         if self.is_host and field.indirection == 1 and \
                 field.type_name in ('void', 'VOID') and \
@@ -706,8 +789,9 @@ class Gen:
         """Sizeof for a reply output parameter.
 
         Uses for_output=True so that simple pointers are assumed non-NULL
-        (the host always allocates output storage, even when the guest
-        caller passed NULL for an optional param).  Output COM handles
+        (the host always allocates output storage for an output the
+        presence word does not cover; the template leaves out a covered
+        one the caller passed NULL, see if_present).  Output COM handles
         are registered on the host under their pre-allocated guest_id and
         ride in the reply only for a canonical method, as one
         npt_wire_object_ref per slot (an array: count + refs, the count
@@ -820,7 +904,9 @@ class Gen:
         count_expr = self._get_count_expr(field, prefix)
         base = self.reg.resolve_alias_chain(field.type_name)
         is_prim = base in PRIMITIVE_NAMES or field.is_enum
-        if not field.optional:
+        # An output the presence word covers is in the reply only when the
+        # caller's buffer is there to take it (if_present).
+        if not field.optional or self._presence_bit(field) is not None:
             if is_prim:
                 return '\n'.join([
                     f'    (void)npt_decode_array_count(dec, {count_expr});',

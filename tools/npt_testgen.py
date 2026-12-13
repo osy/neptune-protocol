@@ -8,7 +8,10 @@ Neptune protocol test generator.
 
 Standalone tool that reads npt_registry.json + overlay and generates C
 roundtrip tests exercising encode/decode for all structs and interface
-methods.  Does NOT import from npt_registry.py or npt_codegen.py.
+methods.  Does NOT import from npt_registry.py or npt_codegen.py, save
+npt_registry.presence_params: which outputs a call's presence word covers
+is one rule, and a test that re-derived it could only drift from the
+generator it checks.
 
 Produces four files:
   - npt_test_ids.h         -- test ID #defines and style enum
@@ -23,6 +26,8 @@ import re
 import sys
 from io import StringIO
 from pathlib import Path
+
+from npt_registry import presence_params
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +150,15 @@ class Field:
         self.output = raw.get('output', False)
         self.optional = raw.get('optional', False)
         self.slot_range = raw.get('slot_range')
+
+    # What npt_registry.presence_params reads of a parameter.
+    @property
+    def is_com_handle(self):
+        return self.handle == 'com'
+
+    @property
+    def is_fixed_array(self):
+        return _is_fixed_array(self)
 
 
 def _slot_starts(params):
@@ -1517,6 +1531,8 @@ def _gen_host_verify_command(out, reg, iface, method, fname, is_toplevel, idx):
     # Copy command header (no trailing UUID: interface_id is in cmd_type)
     out.write(f'    /* Copy original command header */\n')
     out.write(f'    npt_cs_encoder_write(&enc, sizeof(struct npt_command_header), buf, sizeof(struct npt_command_header));\n')
+    if presence_params(params):
+        out.write(f'    npt_encode_uint32_t(&enc, &args._present);\n')
 
     # Re-encode each input param (use 'args.' prefix since args is a local struct)
     fields_map = _build_fields_map(params, reg)
@@ -1607,6 +1623,14 @@ def _gen_host_encode_reply(out, reg, iface, method, fname, is_toplevel, idx):
 
     if method_is_canonical(method):
         _gen_canonical_reply_refs_init(out, reg, params, fields_map, 'args.')
+
+    # The presence word asks for the outputs the test backed, as the
+    # guest's would for the caller's non-NULL pointers.
+    covered = presence_params(params)
+    if covered:
+        terms = ' | '.join(f'(args.{p.name} ? (1u << {i}) : 0u)'
+                           for i, p in enumerate(covered))
+        out.write(f'    args._present = {terms};\n')
 
     # Use the generated npt_encode_{fname}_reply (host-side) which takes
     # a pointer to the npt_command_* struct.  Encode directly into buf
@@ -2327,6 +2351,7 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
             out.write(f'    }}\n')
 
     # Allocate storage for output params
+    covered = {p.name for p in presence_params(params)}
     for p in output_params:
         ctype = _c_type_for_param(p)
         out.write(f'    {ctype} p_{p.name} = {_zero_init(reg, p)};\n')
@@ -2435,6 +2460,14 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
                     out.write(f'    }} else {{\n')
                     out.write(f'        p_{p.name} = (style == NPT_STYLE_COUNT_ZERO_PTR_NULL) ? NULL : npt_test_alloc(1);\n')
                     out.write(f'    }} }}\n')
+                elif p.name in covered:
+                    # Count param comes before (already re-set) →
+                    # allocate from wire size (generous).  The presence
+                    # word carries whether the caller passed the array,
+                    # so pass NULL where the host's test did: its count
+                    # is 0 and its array NULL in COUNT_ZERO_PTR_NULL.
+                    out.write(f'    if (size > 0 && style != NPT_STYLE_COUNT_ZERO_PTR_NULL)\n')
+                    out.write(f'        p_{p.name} = npt_test_alloc(size);\n')
                 else:
                     # Count param comes before (already re-set) →
                     # allocate from wire size (generous).
@@ -2517,18 +2550,26 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
     if _has_ret and not _is_scalar:
         out.write(f'    npt_encode_{ret_type}(&enc, &ret_val);\n')
 
-    # Re-encode output params
+    # Re-encode output params; a covered one only when the caller asked
+    # for it.
     for p in output_params:
+        ind = 1
+        if p.name in covered:
+            out.write(f'    if (p_{p.name}) {{\n')
+            ind = 2
+        pad = '    ' * ind
         if p.count_output and ret_type == 'HRESULT':
-            out.write(f'    if ((HRESULT)ret_val >= 0) {{\n')
-            _gen_reencode_reply_param(out, reg, p, 'p_', fields_map, indent=2,
-                                      canonical=canonical)
-            out.write(f'    }} else {{\n')
-            out.write(f'        npt_encode_array_count(&enc, 0);\n')
-            out.write(f'    }}\n')
+            out.write(f'{pad}if ((HRESULT)ret_val >= 0) {{\n')
+            _gen_reencode_reply_param(out, reg, p, 'p_', fields_map,
+                                      indent=ind + 1, canonical=canonical)
+            out.write(f'{pad}}} else {{\n')
+            out.write(f'{pad}    npt_encode_array_count(&enc, 0);\n')
+            out.write(f'{pad}}}\n')
         else:
-            _gen_reencode_reply_param(out, reg, p, 'p_', fields_map, indent=1,
-                                      canonical=canonical)
+            _gen_reencode_reply_param(out, reg, p, 'p_', fields_map,
+                                      indent=ind, canonical=canonical)
+        if p.name in covered:
+            out.write(f'    }}\n')
 
     out.write(f'\n    size_t w2_actual = npt_test_encoder_written(&enc, w2);\n')
     out.write(f'    int result = npt_wire_compare("REPLY_{fname}", buf, size, w2, w2_actual);\n')

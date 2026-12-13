@@ -940,9 +940,13 @@ npt_cs_handle_register_canonical_guest_id(struct npt_dispatch_context *ctx,
 
 static int test_manual_dispatch_OMGetBlendState(void)
 {
-    /* CMD body: 1 uint64 guest_id for the output ppBlendState */
+    /* CMD body: the presence word asking for BlendFactor (bit 0) and
+     * pSampleMask (bit 1), then 1 uint64 guest_id for the output
+     * ppBlendState */
     uint8_t cmd_buf[64] = {0};
     struct npt_cs_encoder enc = npt_test_encoder_init(cmd_buf, sizeof(cmd_buf));
+    const uint32_t present = 0x3;
+    npt_encode_uint32_t(&enc, &present);
     uint64_t fake_gid = 0xdeadbeefcafef00dULL;
     npt_encode_uint64_t(&enc, &fake_gid);
     size_t cmd_size = npt_test_encoder_written(&enc, cmd_buf);
@@ -990,9 +994,12 @@ static int test_manual_dispatch_OMGetBlendState(void)
 
 static int test_manual_dispatch_Map(void)
 {
-    /* CMD body: UINT Subresource + simple_pointer(=0) for pReadRange */
+    /* CMD body: the presence word asking for ppData, UINT Subresource
+     * + simple_pointer(=0) for pReadRange */
     uint8_t cmd_buf[64] = {0};
     struct npt_cs_encoder enc = npt_test_encoder_init(cmd_buf, sizeof(cmd_buf));
+    const uint32_t present = 0x1;
+    npt_encode_uint32_t(&enc, &present);
     UINT subresource = 0;
     npt_encode_UINT(&enc, &subresource);
     (void)npt_encode_simple_pointer(&enc, NULL); /* pReadRange = NULL */
@@ -1776,6 +1783,7 @@ static int test_manual_bounds_reply_capacity(void)
     args.pDataSize = &size;
     args.pData = data;
     args._cap_pData = sizeof(data);
+    args._present = 0x1; /* pData */
 
     uint8_t buf[128];
     struct npt_cs_encoder enc = npt_test_encoder_init(buf, sizeof(buf));
@@ -1927,6 +1935,7 @@ static int test_manual_bounds_reply_failed(void)
     args.pDataSize = &size;
     args.pData = data;
     args._cap_pData = sizeof(data);
+    args._present = 0x1; /* pData */
     args.ret = (HRESULT)0x887A0003; /* DXGI_ERROR_MORE_DATA */
 
     uint8_t buf[128];
@@ -1994,6 +2003,244 @@ static int test_manual_bounds_unsized_output(void)
     int result = expect_fatal("ReadFromSubresource unsized pDstData", &dec, true);
     npt_test_cleanup(&dec);
     return result;
+}
+
+/* ------------------------------------------------------------------ */
+/* Optional outputs                                                    */
+/* ------------------------------------------------------------------ */
+
+/* Guest halves, in test_roundtrip_manual_guest.c. */
+extern size_t npt_guest_test_footprints_command(uint8_t *buf, size_t size,
+                                                bool all, size_t *window);
+extern int npt_guest_test_footprints_reply(const uint8_t *reply, size_t size,
+                                           bool all, UINT64 *total,
+                                           UINT *rows);
+extern size_t npt_guest_test_tiling_command(uint8_t *buf, size_t size,
+                                            size_t *window);
+
+#define FOOTPRINT_TOTAL 0x2aaa0ull
+
+/* GetCopyableFootprints with only pTotalBytes (the others NULL) and with
+ * every output: the host hands the back end exactly the outputs the guest
+ * asked for, the reply fits the window the guest reserved, and the guest
+ * reads pTotalBytes out of it -- with the others left out, it is no
+ * longer behind three arrays the guest did not ask for. */
+static int test_manual_optional_outputs_footprints(void)
+{
+    int result = 0;
+    for (int all = 0; all < 2; all++) {
+        uint8_t cmd[256];
+        size_t window = 0;
+        size_t cmd_size = npt_guest_test_footprints_command(cmd, sizeof(cmd),
+                                                            all, &window);
+        const size_t hdr = sizeof(struct npt_command_header);
+        struct npt_cs_decoder dec =
+            npt_test_decoder_init(cmd + hdr, cmd_size - hdr);
+        struct npt_command_ID3D12Device_GetCopyableFootprints args;
+        memset(&args, 0, sizeof(args));
+        npt_decode_ID3D12Device_GetCopyableFootprints_args_temp(&dec, &args);
+        if (dec.fatal || !args.pTotalBytes ||
+            !args.pLayouts != !all || !args.pNumRows != !all ||
+            !args.pRowSizeInBytes != !all) {
+            fprintf(stderr, "FAIL: GetCopyableFootprints (%s): the back end "
+                    "gets layouts=%p rows=%p row sizes=%p total=%p%s\n",
+                    all ? "all outputs" : "total only",
+                    (void *)args.pLayouts, (void *)args.pNumRows,
+                    (void *)args.pRowSizeInBytes, (void *)args.pTotalBytes,
+                    dec.fatal ? " (decode went fatal)" : "");
+            result = -1;
+            if (dec.fatal || !args.pTotalBytes) {
+                npt_test_cleanup(&dec);
+                continue;
+            }
+        }
+
+        /* The back end's answer. */
+        *args.pTotalBytes = FOOTPRINT_TOTAL;
+        if (all) {
+            for (UINT i = 0; i < args.NumSubresources; i++) {
+                args.pNumRows[i] = 256u >> i;
+                args.pRowSizeInBytes[i] = 1024u >> i;
+            }
+        }
+
+        uint8_t reply[1024];
+        memset(reply, 0, sizeof(reply));
+        struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+        npt_encode_ID3D12Device_GetCopyableFootprints_reply(&enc, &args);
+        size_t written = npt_test_encoder_written(&enc, reply);
+        npt_test_cleanup(&dec);
+        if (written > window) {
+            fprintf(stderr, "FAIL: GetCopyableFootprints (%s): reply of %zu "
+                    "bytes for a %zu-byte window\n",
+                    all ? "all outputs" : "total only", written, window);
+            result = -1;
+            continue;
+        }
+
+        /* The guest reads no further than its window. */
+        UINT64 total = 0;
+        UINT rows[3] = {0};
+        if (npt_guest_test_footprints_reply(reply, window, all, &total, rows) ||
+            total != FOOTPRINT_TOTAL || (all && rows[2] != 64)) {
+            fprintf(stderr, "FAIL: GetCopyableFootprints (%s): guest read "
+                    "total 0x%llx rows[2] %u, want 0x%llx and %u\n",
+                    all ? "all outputs" : "total only",
+                    (unsigned long long)total, rows[2],
+                    (unsigned long long)FOOTPRINT_TOTAL, all ? 64u : 0u);
+            result = -1;
+        }
+    }
+    return result;
+}
+
+/* A required output the caller left out (GetResourceTiling's subresource
+ * tilings, beside an optional one it asked for) is still backed for the
+ * back end, which may write through it, and left out of the reply. */
+static int test_manual_optional_outputs_required_left_out(void)
+{
+    uint8_t cmd[256];
+    size_t window = 0;
+    size_t cmd_size = npt_guest_test_tiling_command(cmd, sizeof(cmd), &window);
+    const size_t hdr = sizeof(struct npt_command_header);
+    struct npt_cs_decoder dec = npt_test_decoder_init(cmd + hdr, cmd_size - hdr);
+    struct npt_command_ID3D12Device_GetResourceTiling args;
+    memset(&args, 0, sizeof(args));
+    npt_decode_ID3D12Device_GetResourceTiling_args_temp(&dec, &args);
+    int result = 0;
+    if (dec.fatal || !args.pPackedMipDesc || args.pNumTilesForEntireResource ||
+        args.pStandardTileShapeForNonPackedMips ||
+        !args.pSubresourceTilingsForNonPackedMips) {
+        fprintf(stderr, "FAIL: GetResourceTiling: the back end gets tiles=%p "
+                "packed=%p shape=%p tilings=%p%s\n",
+                (void *)args.pNumTilesForEntireResource,
+                (void *)args.pPackedMipDesc,
+                (void *)args.pStandardTileShapeForNonPackedMips,
+                (void *)args.pSubresourceTilingsForNonPackedMips,
+                dec.fatal ? " (decode went fatal)" : "");
+        npt_test_cleanup(&dec);
+        return -1;
+    }
+
+    uint8_t reply[1024];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    npt_encode_ID3D12Device_GetResourceTiling_reply(&enc, &args);
+    size_t written = npt_test_encoder_written(&enc, reply);
+    if (written > window) {
+        fprintf(stderr, "FAIL: GetResourceTiling: reply of %zu bytes for a "
+                "%zu-byte window\n", written, window);
+        result = -1;
+    }
+    npt_test_cleanup(&dec);
+    return result;
+}
+
+extern size_t npt_guest_test_dxgi_private_data_command(uint8_t *buf,
+                                                       size_t size,
+                                                       size_t *window);
+extern UINT npt_guest_test_dxgi_private_data_reply(const uint8_t *reply,
+                                                   size_t size);
+
+/* IDXGIObject::GetPrivateData with a NULL pData is a size query (the
+ * runtime answers S_OK and the stored size whatever *pDataSize held), so
+ * pData is an optional output: the back end gets the caller's NULL, and
+ * the guest reads the size it answered.  Backing pData from *pDataSize
+ * would turn the query into a sized call, which the back end answers
+ * DXGI_ERROR_MORE_DATA when the data is larger. */
+static int test_manual_optional_outputs_size_query(void)
+{
+    uint8_t cmd[256];
+    size_t window = 0;
+    size_t cmd_size = npt_guest_test_dxgi_private_data_command(cmd, sizeof(cmd),
+                                                               &window);
+    const size_t hdr = sizeof(struct npt_command_header);
+    struct npt_cs_decoder dec = npt_test_decoder_init(cmd + hdr, cmd_size - hdr);
+    struct npt_command_IDXGIObject_GetPrivateData args;
+    memset(&args, 0, sizeof(args));
+    npt_decode_IDXGIObject_GetPrivateData_args_temp(&dec, &args);
+    if (dec.fatal || !args.pDataSize) {
+        fprintf(stderr, "FAIL: IDXGIObject::GetPrivateData: the back end gets "
+                "size=%p%s\n", (void *)args.pDataSize,
+                dec.fatal ? " (decode went fatal)" : "");
+        npt_test_cleanup(&dec);
+        return -1;
+    }
+    /* The back end, as DXGI's: 32 bytes stored. */
+    const UINT stored = 32;
+    if (!args.pData) {
+        *args.pDataSize = stored;
+        args.ret = 0;
+    } else if (*args.pDataSize < stored) {
+        *args.pDataSize = stored;
+        args.ret = (HRESULT)0x887A0003; /* DXGI_ERROR_MORE_DATA */
+    } else {
+        memset(args.pData, 0x5a, stored);
+        *args.pDataSize = stored;
+        args.ret = 0;
+    }
+
+    uint8_t reply[256];
+    memset(reply, 0, sizeof(reply));
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    npt_encode_IDXGIObject_GetPrivateData_reply(&enc, &args);
+    size_t written = npt_test_encoder_written(&enc, reply);
+    npt_test_cleanup(&dec);
+    if (written > window) {
+        fprintf(stderr, "FAIL: IDXGIObject::GetPrivateData: reply of %zu "
+                "bytes for a %zu-byte window\n", written, window);
+        return -1;
+    }
+    UINT size = npt_guest_test_dxgi_private_data_reply(reply, window);
+    if (size != stored) {
+        fprintf(stderr, "FAIL: IDXGIObject::GetPrivateData size query: guest "
+                "read size %u (~0: the call failed), want S_OK and %u\n",
+                size, stored);
+        return -1;
+    }
+    return 0;
+}
+
+extern size_t npt_guest_test_library_serialize_command(uint8_t *buf,
+                                                       size_t size,
+                                                       size_t *window);
+
+/* A counted output the API requires has no room in the window when the
+ * caller left it NULL (ID3D12PipelineLibrary::Serialize's pData beside a
+ * non-zero DataSizeInBytes): the host backs it for the back end, which
+ * may write through it, and leaves it out of the reply, which then
+ * fits. */
+static int test_manual_optional_outputs_counted_left_out(void)
+{
+    uint8_t cmd[256];
+    size_t window = 0;
+    size_t cmd_size = npt_guest_test_library_serialize_command(cmd, sizeof(cmd),
+                                                               &window);
+    const size_t hdr = sizeof(struct npt_command_header);
+    struct npt_cs_decoder dec = npt_test_decoder_init(cmd + hdr, cmd_size - hdr);
+    struct npt_command_ID3D12PipelineLibrary_Serialize args;
+    memset(&args, 0, sizeof(args));
+    npt_decode_ID3D12PipelineLibrary_Serialize_args_temp(&dec, &args);
+    if (dec.fatal || !args.pData) {
+        fprintf(stderr, "FAIL: ID3D12PipelineLibrary::Serialize: the back end "
+                "gets data=%p%s\n", (void *)args.pData,
+                dec.fatal ? " (decode went fatal)" : "");
+        npt_test_cleanup(&dec);
+        return -1;
+    }
+    memset(args.pData, 0x5a, (size_t)args.DataSizeInBytes);
+
+    uint8_t reply[256];
+    memset(reply, 0, sizeof(reply));
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    npt_encode_ID3D12PipelineLibrary_Serialize_reply(&enc, &args);
+    size_t written = npt_test_encoder_written(&enc, reply);
+    npt_test_cleanup(&dec);
+    if (written > window) {
+        fprintf(stderr, "FAIL: ID3D12PipelineLibrary::Serialize: reply of %zu "
+                "bytes for a %zu-byte window\n", written, window);
+        return -1;
+    }
+    return 0;
 }
 
 /* Append a reply-less Draw whose header claims `tail` bytes more than
@@ -2162,6 +2409,14 @@ static const struct manual_test_entry manual_tests[] = {
     { "bounds: UAVs after the render targets", test_manual_bounds_uav_after_rtvs },
     { "bounds: failed reply carries no output", test_manual_bounds_reply_failed },
     { "bounds: empty array placeholder zeroed", test_manual_bounds_empty_placeholder },
+    { "optional outputs: GetCopyableFootprints total only and all",
+      test_manual_optional_outputs_footprints },
+    { "optional outputs: a required output left out is backed, not sent",
+      test_manual_optional_outputs_required_left_out },
+    { "optional outputs: a counted output left NULL is backed, not sent",
+      test_manual_optional_outputs_counted_left_out },
+    { "optional outputs: GetPrivateData with a NULL pData is a size query",
+      test_manual_optional_outputs_size_query },
     { "dispatch honours cmd_size", test_manual_dispatch_cmd_size },
     { "dispatch ID3D12Resource::Map",
       test_manual_dispatch_Map },

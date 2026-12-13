@@ -484,6 +484,148 @@ static int test_guest_cpu_descriptor_host_address(void)
 }
 
 /* ================================================================== */
+/* Optional outputs (host side in test_roundtrip_manual.c)            */
+/* ================================================================== */
+/*
+ * The host side of these round trips is in test_roundtrip_manual.c: the
+ * guest and host headers cannot share a translation unit.
+ */
+
+#define FOOTPRINT_SUBRESOURCES 3u
+
+/* GetCopyableFootprints asking for the total size only, or for every
+ * output when `all`: encodes the command into `buf` and returns its
+ * size; `*window` is the reply window the guest reserves for it. */
+size_t
+npt_guest_test_footprints_command(uint8_t *buf, size_t size, bool all,
+                                  size_t *window)
+{
+    D3D12_RESOURCE_DESC desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = 256;
+    desc.Height = 256;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = FOOTPRINT_SUBRESOURCES;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT layouts[FOOTPRINT_SUBRESOURCES];
+    UINT rows[FOOTPRINT_SUBRESOURCES];
+    UINT64 row_sizes[FOOTPRINT_SUBRESOURCES];
+    UINT64 total = 0;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT *p_layouts = all ? layouts : NULL;
+    UINT *p_rows = all ? rows : NULL;
+    UINT64 *p_row_sizes = all ? row_sizes : NULL;
+
+    size_t cmd_size = npt_sizeof_ID3D12Device_GetCopyableFootprints(
+        &desc, 0, FOOTPRINT_SUBRESOURCES, 0, p_layouts, p_rows, p_row_sizes,
+        &total);
+    if (cmd_size > size)
+        return 0;
+    struct npt_cs_encoder enc = npt_test_encoder_init(buf, cmd_size);
+    npt_encode_ID3D12Device_GetCopyableFootprints(
+        &enc, NPT_CMD_FLAG_REPLY, 0xDEAD, &desc, 0, FOOTPRINT_SUBRESOURCES, 0,
+        p_layouts, p_rows, p_row_sizes, &total);
+    *window = npt_sizeof_ID3D12Device_GetCopyableFootprints_reply(
+        &desc, 0, FOOTPRINT_SUBRESOURCES, 0, p_layouts, p_rows, p_row_sizes,
+        &total);
+    return npt_test_encoder_written(&enc, buf);
+}
+
+/* Decodes the reply to the command above into the caller's outputs, as
+ * the guest's call does: only into the outputs it asked for. */
+int
+npt_guest_test_footprints_reply(const uint8_t *reply, size_t size, bool all,
+                                UINT64 *total, UINT *rows)
+{
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT layouts[FOOTPRINT_SUBRESOURCES];
+    UINT64 row_sizes[FOOTPRINT_SUBRESOURCES];
+    struct npt_cs_decoder dec = npt_test_decoder_init(reply, size);
+    npt_decode_ID3D12Device_GetCopyableFootprints_reply(
+        &dec, all ? layouts : NULL, all ? rows : NULL,
+        all ? row_sizes : NULL, total);
+    const int result = dec.fatal ? -1 : 0;
+    npt_test_cleanup(&dec);
+    return result;
+}
+
+/* IDXGIObject::GetPrivateData with a NULL pData and a non-zero
+ * *pDataSize: a size query. */
+size_t
+npt_guest_test_dxgi_private_data_command(uint8_t *buf, size_t size,
+                                         size_t *window)
+{
+    const GUID name = {0};
+    UINT data_size = 16;
+    size_t cmd_size = npt_sizeof_IDXGIObject_GetPrivateData(&name, &data_size,
+                                                            NULL);
+    if (cmd_size > size)
+        return 0;
+    struct npt_cs_encoder enc = npt_test_encoder_init(buf, cmd_size);
+    npt_encode_IDXGIObject_GetPrivateData(&enc, NPT_CMD_FLAG_REPLY, 0xDEAD,
+                                          &name, &data_size, NULL);
+    *window = npt_sizeof_IDXGIObject_GetPrivateData_reply(&name, &data_size,
+                                                          NULL);
+    return npt_test_encoder_written(&enc, buf);
+}
+
+/* ID3D12PipelineLibrary::Serialize with a NULL pData and a non-zero
+ * DataSizeInBytes: pData is a required counted output, so the guest has
+ * no room for it in the window. */
+size_t
+npt_guest_test_library_serialize_command(uint8_t *buf, size_t size,
+                                         size_t *window)
+{
+    const SIZE_T data_size = 64;
+    size_t cmd_size = npt_sizeof_ID3D12PipelineLibrary_Serialize(NULL,
+                                                                 data_size);
+    if (cmd_size > size)
+        return 0;
+    struct npt_cs_encoder enc = npt_test_encoder_init(buf, cmd_size);
+    npt_encode_ID3D12PipelineLibrary_Serialize(&enc, NPT_CMD_FLAG_REPLY, 0xDEAD,
+                                               NULL, data_size);
+    *window = npt_sizeof_ID3D12PipelineLibrary_Serialize_reply(NULL, data_size);
+    return npt_test_encoder_written(&enc, buf);
+}
+
+/* Decodes its reply as the guest's call does; returns the size the host
+ * answered, or ~0u when the reply did not decode whole. */
+UINT
+npt_guest_test_dxgi_private_data_reply(const uint8_t *reply, size_t size)
+{
+    UINT data_size = 16;
+    HRESULT hr = (HRESULT)0x80004005;
+    struct npt_cs_decoder dec = npt_test_decoder_init(reply, size);
+    npt_decode_IDXGIObject_GetPrivateData_reply(&dec, &data_size, NULL, &hr);
+    const bool fatal = dec.fatal;
+    npt_test_cleanup(&dec);
+    return !fatal && hr == 0 ? data_size : ~0u;
+}
+
+/* GetResourceTiling asking for the packed mip description only: the
+ * subresource tilings, which the API requires, are left out. */
+size_t
+npt_guest_test_tiling_command(uint8_t *buf, size_t size, size_t *window)
+{
+    D3D12_PACKED_MIP_INFO packed;
+    UINT num_tilings = 4;
+    size_t cmd_size = npt_sizeof_ID3D12Device_GetResourceTiling(
+        (ID3D12Resource *)(uintptr_t)0x77, NULL, &packed, NULL, &num_tilings,
+        0, NULL);
+    if (cmd_size > size)
+        return 0;
+    struct npt_cs_encoder enc = npt_test_encoder_init(buf, cmd_size);
+    npt_encode_ID3D12Device_GetResourceTiling(
+        &enc, NPT_CMD_FLAG_REPLY, 0xDEAD, (ID3D12Resource *)(uintptr_t)0x77,
+        NULL, &packed, NULL, &num_tilings, 0, NULL);
+    *window = npt_sizeof_ID3D12Device_GetResourceTiling_reply(
+        (ID3D12Resource *)(uintptr_t)0x77, NULL, &packed, NULL, &num_tilings,
+        0, NULL);
+    return npt_test_encoder_written(&enc, buf);
+}
+
+/* ================================================================== */
 /* Dispatch table                                                     */
 /* ================================================================== */
 

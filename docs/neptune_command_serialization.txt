@@ -135,6 +135,28 @@ Immediately after the command header each argument is encoded in the order
 they appear in the "params" array.  Any parameter that is listed as "input"
 false is skipped.  The encoding rules are defined in the next section.
 
+### Presence word
+
+The outputs only the reply carries are the "output" only parameters other
+than output COM handles.  A call where one of them can be left out of the
+window the sender sizes -- one the registry marks "optional", or a counted
+(not fixed-size) array, for which the sender reserves room only behind a
+non-`NULL` pointer -- begins its body with a `uint32_t` presence word, before
+the first argument.  It covers every such output of the call, optional or
+not, in parameter order: bit i is set when the caller passed a non-`NULL`
+pointer for the i-th.  A bit past the last covered output is malformed.  A
+call without such an output has no presence word.
+
+The receiver passes a covered optional output the caller left out to the
+callee as `NULL`, as the caller did; a covered required output (the API
+needs the pointer) is still backed, the callee writing into storage the
+receiver throws away.  The reply carries a covered output only when its
+bit is set, so the sender sizes its reply window from the outputs it asked
+for and a well-formed call's reply always fits it.
+
+Output COM handles already say whether they are wanted (id 0, count 0, see
+COM Handles), and an in/out parameter by its input, so neither has a bit.
+
 ## Reply Streams
 
 Replies follow a similar format.
@@ -165,9 +187,10 @@ parameters.
 
 Output parameters are encoded in the same way as input parameters (rules in the
 following section) following after the return value (if any). Any parameter that
-is listed as "output" false or lacks the "output" field shall be skipped. If
-there are no output parameters and no non-scalar return value, only the reply
-header is sent.
+is listed as "output" false or lacks the "output" field shall be skipped, as is
+an output the command's presence word covers and the caller left out (see
+Presence word). If there are no output parameters and no non-scalar return
+value, only the reply header is sent.
 
 ## Encoding
 
