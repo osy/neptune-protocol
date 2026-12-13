@@ -410,11 +410,23 @@ ${_reg}
 % endif
 % endfor
 
+<% _release = GEN.release_output_handles(method.params, 'args.', canonical=_canonical) %>\
     if (cmd_flags & NPT_CMD_FLAG_REPLY) {
         if (!npt_cs_decoder_get_fatal(ctx->decoder)) {
             if (npt_cs_encoder_acquire(ctx->encoder)) {
                 npt_encode_${fname}_reply(ctx->encoder, &args);
+% if _release:
+                const bool _cut = npt_cs_encoder_get_truncated(ctx->encoder);
+% endif
                 npt_cs_encoder_release(ctx->encoder);
+% if _release:
+                if (unlikely(_cut)) {
+                    /* The guest fails a call whose reply was cut and never
+                     * learns of its objects: undo their registrations
+                     * rather than hold them for the context's lifetime. */
+${_release}
+                }
+% endif
             }
         }
     }
@@ -425,7 +437,10 @@ ${_reg}
 % endif
 ## Guest-side reply decode
 % if IS_GUEST and (output_params or _has_ret):
-static inline void
+/* Whether the caller's outputs are whole: false when the reply is not
+ * this call's, was cut at its window, or is malformed (the decoder went
+ * fatal, see npt_cs_decoder_get_fatal). */
+static inline bool
 npt_decode_${fname}_reply(struct npt_cs_decoder *dec\
 % for p in output_params:
 ,
@@ -470,16 +485,36 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}size_t _ref_cap\
 % elif _has_ret:
         if (ret) memset(ret, 0, sizeof(*ret));
 % endif
-        return;
+        return false;
+    }
+    if (unlikely(_reply.reply_flags & NPT_REPLY_FLAG_TRUNCATED)) {
+        /* The host cut the reply at the window this guest reserved for
+         * it, so outputs past the cut are gone: a disagreement between
+         * the two ends over the reply's size.  Fail the call rather than
+         * hand back part of its outputs.  Logged at most once per call in
+         * each translation unit that includes this header; the flag is
+         * not atomic, so racing threads may log it twice. */
+        static bool _logged;
+        if (!_logged) {
+            _logged = true;
+            npt_log("${fname}: the reply did not fit its window; "
+                    "failing the call");
+        }
+% if _is_scalar and method.return_type == 'HRESULT':
+        if (ret) *ret = (HRESULT)0x887A0020 /* DXGI_ERROR_DRIVER_INTERNAL_ERROR */;
+% elif _is_scalar:
+        if (ret) *ret = (${method.return_type})0;
+% elif _has_ret:
+        if (ret) memset(ret, 0, sizeof(*ret));
+% endif
+        return false;
     }
 % if _is_scalar:
     if (ret) *ret = (${method.return_type})_reply.cmd_return;
 % elif _has_ret:
     if (ret) npt_decode_${method.return_type}(dec, ret);
 % endif
-% for p in output_params:
-${GEN.if_present(p, GEN.decode_output_param(p, '', canonical=_canonical))}
-% endfor
+${GEN.reply_decode_outputs(output_params, canonical=_canonical)}
 }
 
 % endif
@@ -577,12 +612,6 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}size_t _ref_cap\
 )
 {
     struct npt_ring_submit_command submit;
-    npt_submit_${fname}(ring, NPT_CMD_FLAG_REPLY, object_id\
-% for p in all_params:
-, ${p.name}\
-% endfor
-, &submit);
-    struct npt_cs_decoder *dec = npt_ring_get_command_reply(ring, &submit);
 <%
     reply_args = [p.name for p in output_params]
     if _has_ret:
@@ -590,11 +619,26 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}size_t _ref_cap\
     if _canonical:
         reply_args.append('_refs')
         reply_args.append('_ref_cap')
+    _snapshot = GEN.call_inout_snapshot(all_params)
+    _failed = GEN.call_failed(all_params, method.return_type, canonical=_canonical)
 %>\
+% if _snapshot:
+${_snapshot}
+% endif
+    npt_submit_${fname}(ring, NPT_CMD_FLAG_REPLY, object_id\
+% for p in all_params:
+, ${p.name}\
+% endfor
+, &submit);
+    struct npt_cs_decoder *dec = npt_ring_get_command_reply(ring, &submit);
 % if _has_ret:
     if (dec) {
         ${method.return_type} _ret;
-        npt_decode_${fname}_reply(dec, ${', '.join(reply_args)});
+        if (!npt_decode_${fname}_reply(dec, ${', '.join(reply_args)})) {
+            /* No part of a reply that is not whole reaches the caller,
+             * and the call fails (Gen.call_failed). */
+${_failed}
+        }
         npt_ring_free_command_reply(ring, &submit);
         return _ret;
     } else {
@@ -602,8 +646,14 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}size_t _ref_cap\
     }
 % else:
     if (dec) {
-% if output_params:
-        npt_decode_${fname}_reply(dec, ${', '.join(reply_args)});
+% if output_params and _failed:
+        if (!npt_decode_${fname}_reply(dec, ${', '.join(reply_args)})) {
+            /* No part of a reply that is not whole reaches the caller
+             * (Gen.call_failed). */
+${_failed}
+        }
+% elif output_params:
+        (void)npt_decode_${fname}_reply(dec, ${', '.join(reply_args)});
 % endif
         npt_ring_free_command_reply(ring, &submit);
     }
@@ -913,11 +963,23 @@ ${_reg}
 % endif
 % endfor
 
+<% _release = GEN.release_output_handles(func.params, 'args.') %>\
     if (cmd_flags & NPT_CMD_FLAG_REPLY) {
         if (!npt_cs_decoder_get_fatal(ctx->decoder)) {
             if (npt_cs_encoder_acquire(ctx->encoder)) {
                 npt_encode_${fname}_reply(ctx->encoder, &args);
+% if _release:
+                const bool _cut = npt_cs_encoder_get_truncated(ctx->encoder);
+% endif
                 npt_cs_encoder_release(ctx->encoder);
+% if _release:
+                if (unlikely(_cut)) {
+                    /* The guest fails a call whose reply was cut and never
+                     * learns of its objects: undo their registrations
+                     * rather than hold them for the context's lifetime. */
+${_release}
+                }
+% endif
             }
         }
     }
@@ -928,7 +990,10 @@ ${_reg}
 % endif
 ## Guest-side reply decode for top-level functions
 % if IS_GUEST and (output_params or _has_ret):
-static inline void
+/* Whether the caller's outputs are whole: false when the reply is not
+ * this call's, was cut at its window, or is malformed (the decoder went
+ * fatal, see npt_cs_decoder_get_fatal). */
+static inline bool
 npt_decode_${fname}_reply(struct npt_cs_decoder *dec\
 % for p in output_params:
 ,
@@ -955,16 +1020,32 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}${func.return_type
 % elif _has_ret:
         if (ret) memset(ret, 0, sizeof(*ret));
 % endif
-        return;
+        return false;
+    }
+    if (unlikely(_reply.reply_flags & NPT_REPLY_FLAG_TRUNCATED)) {
+        /* Cut at its window; see the per-interface equivalent above,
+         * logging included. */
+        static bool _logged;
+        if (!_logged) {
+            _logged = true;
+            npt_log("${fname}: the reply did not fit its window; "
+                    "failing the call");
+        }
+% if _is_scalar and func.return_type == 'HRESULT':
+        if (ret) *ret = (HRESULT)0x887A0020 /* DXGI_ERROR_DRIVER_INTERNAL_ERROR */;
+% elif _is_scalar:
+        if (ret) *ret = (${func.return_type})0;
+% elif _has_ret:
+        if (ret) memset(ret, 0, sizeof(*ret));
+% endif
+        return false;
     }
 % if _is_scalar:
     if (ret) *ret = (${func.return_type})_reply.cmd_return;
 % elif _has_ret:
     if (ret) npt_decode_${func.return_type}(dec, ret);
 % endif
-% for p in output_params:
-${GEN.if_present(p, GEN.decode_output_param(p, ''))}
-% endfor
+${GEN.reply_decode_outputs(output_params)}
 }
 
 % endif
@@ -1049,6 +1130,16 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}${GEN.c_type(p)} ${p.name}\
 )
 {
     struct npt_ring_submit_command submit;
+<%
+    reply_args = [p.name for p in output_params]
+    if _has_ret:
+        reply_args.append('&_ret')
+    _snapshot = GEN.call_inout_snapshot(all_params)
+    _failed = GEN.call_failed(all_params, func.return_type)
+%>\
+% if _snapshot:
+${_snapshot}
+% endif
     npt_submit_${fname}(ring, NPT_CMD_FLAG_REPLY\
 % for p in all_params:
 , ${p.name}\
@@ -1057,12 +1148,12 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}${GEN.c_type(p)} ${p.name}\
     struct npt_cs_decoder *dec = npt_ring_get_command_reply(ring, &submit);
 % if _has_ret:
     if (dec) {
-<%
-    reply_args = [p.name for p in output_params]
-    reply_args.append('&_ret')
-%>\
         ${func.return_type} _ret;
-        npt_decode_${fname}_reply(dec, ${', '.join(reply_args)});
+        if (!npt_decode_${fname}_reply(dec, ${', '.join(reply_args)})) {
+            /* No part of a reply that is not whole reaches the caller,
+             * and the call fails (Gen.call_failed). */
+${_failed}
+        }
         npt_ring_free_command_reply(ring, &submit);
         return _ret;
     } else {
@@ -1070,8 +1161,14 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}${GEN.c_type(p)} ${p.name}\
     }
 % else:
     if (dec) {
-% if output_params:
-        npt_decode_${fname}_reply(dec, ${', '.join(p.name for p in output_params)});
+% if output_params and _failed:
+        if (!npt_decode_${fname}_reply(dec, ${', '.join(reply_args)})) {
+            /* No part of a reply that is not whole reaches the caller
+             * (Gen.call_failed). */
+${_failed}
+        }
+% elif output_params:
+        (void)npt_decode_${fname}_reply(dec, ${', '.join(reply_args)});
 % endif
         npt_ring_free_command_reply(ring, &submit);
     }

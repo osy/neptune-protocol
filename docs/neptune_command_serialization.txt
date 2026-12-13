@@ -167,14 +167,47 @@ Replies follow a similar format.
 struct npt_reply_header {
    uint32_t cmd_type;       // 4 bytes: same as in command
    uint32_t cmd_return;     // 4 bytes: return value
+   uint32_t reply_flags;    // 4 bytes: NPT_REPLY_FLAG_*
+   uint32_t reserved;       // 4 bytes: 0
 };
-// Total: 8 bytes
+// Total: 16 bytes
 ```
 
 The `cmd_return` field holds the HRESULT return value, or S_OK if the command
 does not have a return value. For commands that return a scalar type that fits
 in 32 bits (HRESULT, UINT, INT, BOOL, LONG, enum types, etc.), `cmd_return`
 holds the return value directly.
+
+The header is 16 bytes so that what follows it (a transport reply's 64-bit
+fields) lies at the same offset for a 32-bit and a 64-bit end.
+
+### Truncated replies
+
+The sender gives each reply a window sized from the outputs it asked for.  A
+reply that does not fit is cut at the window: the receiver writes nothing past
+it and sets `NPT_REPLY_FLAG_TRUNCATED` in the header it already wrote
+(`npt_reply_mark_truncated`).  The sender fails a call whose reply is marked
+instead of handing the caller part of its outputs, and logs the first such
+reply of each call (once per translation unit of the generated header).  A
+well-formed call's reply fits its window (see Presence word), so a cut reply
+means the two ends disagree over a reply's size.
+
+The sender fails a call the same way when its reply is not the call's, or is
+malformed: a decode that stops early, or one that leaves the decoder fatal (an
+array count that is not the one the call fixes, a read past the window).  A
+failed call returns an error -- an HRESULT that was not already one becomes
+`DXGI_ERROR_DRIVER_INTERNAL_ERROR`, any other return value is zero -- and
+hands the caller no part of the reply: each in/out parameter is restored to
+the value the caller passed, and each output-only one is zeroed, sized by the
+counts the caller passed.  An in/out buffer is not restored; it is the last
+output of its reply, so a failed reply has either not reached it or failed in
+decoding it.  The ids the sender minted for the call's output COM handles are
+dropped.
+
+The receiver, for its part, has already run the call and registered its
+output COM handles when it finds the reply does not fit.  Since the sender
+will drop their ids, it releases each registration, as a release of the id
+from the sender would.
 
 ### Non-scalar Return Values
 

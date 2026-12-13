@@ -92,6 +92,7 @@ npt_test_encoder_init(uint8_t *buf, size_t size)
     struct npt_cs_encoder enc;
     enc.cur = buf;
     enc.end = buf + size;
+    enc.truncated = false;
     return enc;
 }
 

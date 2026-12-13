@@ -597,10 +597,330 @@ npt_guest_test_dxgi_private_data_reply(const uint8_t *reply, size_t size)
     UINT data_size = 16;
     HRESULT hr = (HRESULT)0x80004005;
     struct npt_cs_decoder dec = npt_test_decoder_init(reply, size);
-    npt_decode_IDXGIObject_GetPrivateData_reply(&dec, &data_size, NULL, &hr);
+    bool whole = npt_decode_IDXGIObject_GetPrivateData_reply(&dec, &data_size,
+                                                             NULL, &hr);
     const bool fatal = dec.fatal;
     npt_test_cleanup(&dec);
-    return !fatal && hr == 0 ? data_size : ~0u;
+    return whole && !fatal && hr == 0 ? data_size : ~0u;
+}
+
+/* ================================================================== */
+/* Replies the host cut at their window                               */
+/* ================================================================== */
+
+extern const uint8_t *npt_test_reply_data;
+extern size_t npt_test_reply_size;
+
+/* Calls GetCopyableFootprints for every output through the guest's call
+ * wrapper, answered with `reply`.  Returns 0 when the outputs come back
+ * zeroed, as for a call that failed, and -1 when any part of them
+ * reached the caller. */
+int
+npt_guest_test_footprints_call_zeroed(const uint8_t *reply, size_t size)
+{
+    D3D12_RESOURCE_DESC desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = 256;
+    desc.Height = 256;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = FOOTPRINT_SUBRESOURCES;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT layouts[FOOTPRINT_SUBRESOURCES];
+    UINT rows[FOOTPRINT_SUBRESOURCES];
+    UINT64 row_sizes[FOOTPRINT_SUBRESOURCES];
+    UINT64 total;
+    memset(layouts, 0xAB, sizeof(layouts));
+    memset(rows, 0xAB, sizeof(rows));
+    memset(row_sizes, 0xAB, sizeof(row_sizes));
+    memset(&total, 0xAB, sizeof(total));
+
+    npt_test_reply_data = reply;
+    npt_test_reply_size = size;
+    npt_call_ID3D12Device_GetCopyableFootprints(
+        NULL, 0xDEAD, &desc, 0, FOOTPRINT_SUBRESOURCES, 0, layouts, rows,
+        row_sizes, &total);
+    npt_test_reply_data = NULL;
+    npt_test_reply_size = 0;
+
+    const uint8_t *bytes[] = { (const uint8_t *)layouts, (const uint8_t *)rows,
+                               (const uint8_t *)row_sizes,
+                               (const uint8_t *)&total };
+    const size_t sizes[] = { sizeof(layouts), sizeof(rows), sizeof(row_sizes),
+                             sizeof(total) };
+    for (size_t i = 0; i < 4; i++) {
+        for (size_t b = 0; b < sizes[i]; b++) {
+            if (bytes[i][b]) {
+                fprintf(stderr, "FAIL: GetCopyableFootprints on a cut reply: "
+                        "output %zu byte %zu is 0x%02x, not zeroed\n",
+                        i, b, bytes[i][b]);
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* A call that returns an HRESULT fails with
+ * DXGI_ERROR_DRIVER_INTERNAL_ERROR when the host cut its reply at the
+ * window, however much of it got through, and says so once in the log;
+ * its output-only buffer is zeroed and its in/out count left as the
+ * caller passed it.  A whole reply still succeeds. */
+static int test_guest_truncated_reply_fails_call(void)
+{
+    const uint32_t cmd_type =
+        NPT_CMD_TYPE(255, NPT_IFACE_ID_ID3D12Object,
+                     NPT_METHOD_ID3D12Object_GetPrivateData);
+    const uint8_t data[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    uint8_t reply[sizeof(struct npt_reply_header) + 64];
+    int failures = 0;
+
+    for (int cut = 1; cut >= 0; cut--) {
+        struct npt_reply_header rh;
+        memset(&rh, 0, sizeof(rh));
+        rh.cmd_type = cmd_type;
+        rh.reply_flags = cut ? NPT_REPLY_FLAG_TRUNCATED : 0;
+        struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+        npt_cs_encoder_write(&enc, sizeof(rh), &rh, sizeof(rh));
+        UINT size_out = sizeof(data);
+        (void)npt_encode_simple_pointer(&enc, &size_out);
+        npt_encode_UINT(&enc, &size_out);
+        npt_encode_array_count(&enc, sizeof(data));
+        npt_encode_blob_array(&enc, data, sizeof(data));
+
+        const int logs_before = npt_test_log_count;
+        for (int call = 0; call < 2; call++) {
+            const GUID guid = {0};
+            uint8_t out[sizeof(data) + 4];
+            UINT size = sizeof(out);
+            memset(out, 0xAB, sizeof(out));
+            npt_test_reply_data = reply;
+            npt_test_reply_size = npt_test_encoder_written(&enc, reply);
+            HRESULT hr = npt_call_ID3D12Object_GetPrivateData(
+                NULL, 0xDEAD, &guid, &size, out);
+            npt_test_reply_data = NULL;
+            npt_test_reply_size = 0;
+            const HRESULT want =
+                cut ? (HRESULT)0x887A0020 /* DXGI_ERROR_DRIVER_INTERNAL_ERROR */
+                    : (HRESULT)0;
+            const bool zeroed = size == sizeof(out) && out[0] == 0 &&
+                                out[sizeof(out) - 1] == 0;
+            const bool whole = size == sizeof(data) && out[7] == 8;
+            if (hr != want || (cut ? !zeroed : !whole)) {
+                fprintf(stderr, "FAIL: GetPrivateData on a %s reply: hr "
+                        "0x%08x (want 0x%08x), size %u, out[7] 0x%02x\n",
+                        cut ? "cut" : "whole", (unsigned)hr, (unsigned)want,
+                        size, out[7]);
+                failures++;
+            }
+        }
+        const int logs = npt_test_log_count - logs_before;
+        if (logs != cut) {
+            fprintf(stderr, "FAIL: two calls on a %s reply logged %d line(s), "
+                    "want %d\n", cut ? "cut" : "whole", logs, cut);
+            failures++;
+        }
+    }
+    return failures == 0 ? 0 : -1;
+}
+
+/* Encodes the reply header of `cmd_type` with `ret` into `enc`. */
+static void
+put_reply_header(struct npt_cs_encoder *enc, uint32_t cmd_type, HRESULT ret)
+{
+    struct npt_reply_header rh;
+    memset(&rh, 0, sizeof(rh));
+    rh.cmd_type = cmd_type;
+    rh.cmd_return = (uint32_t)ret;
+    npt_cs_encoder_write(enc, sizeof(rh), &rh, sizeof(rh));
+}
+
+/* A reply that leaves the decoder fatal is not whole, whatever was read
+ * before or after the fault: OMGetBlendState's BlendFactor arriving with
+ * 3 elements of its 4 fails the call, and the caller gets no part of
+ * it -- no object, zeroed factors and mask. */
+static int test_guest_decoder_fatal_fails_call(void)
+{
+    uint8_t reply[256];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    put_reply_header(&enc, NPT_CMD_TYPE(255, NPT_IFACE_ID_ID3D11DeviceContext,
+                                        NPT_METHOD_ID3D11DeviceContext_OMGetBlendState),
+                     0);
+    struct npt_wire_object_ref ref = { 7, 7, 1, 0 };
+    npt_encode_npt_wire_object_ref(&enc, &ref);
+    const FLOAT factor[4] = { 1.0f, 0.5f, 0.25f, 0.125f };
+    npt_encode_array_count(&enc, 3);
+    npt_encode_FLOAT_array(&enc, factor, 4);
+    const UINT mask = 0xffu;
+    (void)npt_encode_simple_pointer(&enc, &mask);
+    npt_encode_UINT(&enc, &mask);
+
+    ID3D11BlendState *state = NULL;
+    FLOAT got[4];
+    UINT got_mask = 0x5a5a5a5au;
+    struct npt_wire_object_ref refs[1];
+    memset(got, 0xAB, sizeof(got));
+    memset(refs, 0xAB, sizeof(refs));
+    npt_test_reply_data = reply;
+    npt_test_reply_size = npt_test_encoder_written(&enc, reply);
+    npt_call_ID3D11DeviceContext_OMGetBlendState(NULL, 0xDEAD, &state, got,
+                                                 &got_mask, refs, 1);
+    npt_test_reply_data = NULL;
+    npt_test_reply_size = 0;
+
+    const uint8_t *g = (const uint8_t *)got;
+    bool zero = refs[0].id == 0 && got_mask == 0;
+    for (size_t b = 0; b < sizeof(got); b++)
+        zero = zero && g[b] == 0;
+    if (!zero) {
+        fprintf(stderr, "FAIL: OMGetBlendState on a reply that went fatal: "
+                "ref id 0x%llx, mask 0x%x, factor[0] %f -- not failed\n",
+                (unsigned long long)refs[0].id, got_mask, (double)got[0]);
+        return -1;
+    }
+    return 0;
+}
+
+/* An HRESULT call whose reply fails part way through decoding returns an
+ * error, not the host's S_OK beside outputs it zeroed: IDXGIObject::
+ * GetParent answered with an object the caller left no room for.  A
+ * reply that is not the call's keeps DXGI_ERROR_DEVICE_REMOVED. */
+static int test_guest_mid_decode_failure_returns_error(void)
+{
+    const IID iid = {0};
+    int failures = 0;
+    for (int mismatch = 0; mismatch < 2; mismatch++) {
+        uint8_t reply[128];
+        struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+        put_reply_header(&enc, mismatch ? 0x1234u
+                               : NPT_CMD_TYPE(255, NPT_IFACE_ID_IDXGIObject,
+                                              NPT_METHOD_IDXGIObject_GetParent),
+                         0);
+        struct npt_wire_object_ref ref = { 9, 9, 1, 0 };
+        npt_encode_npt_wire_object_ref(&enc, &ref);
+
+        void *parent = (void *)(uintptr_t)0x77;
+        struct npt_wire_object_ref refs[1];
+        memset(refs, 0xAB, sizeof(refs));
+        npt_test_reply_data = reply;
+        npt_test_reply_size = npt_test_encoder_written(&enc, reply);
+        HRESULT hr = npt_call_IDXGIObject_GetParent(NULL, 0xDEAD, &iid, &parent,
+                                                    refs, 0);
+        npt_test_reply_data = NULL;
+        npt_test_reply_size = 0;
+        const HRESULT want = mismatch
+            ? (HRESULT)0x887A0005 /* DXGI_ERROR_DEVICE_REMOVED */
+            : (HRESULT)0x887A0020 /* DXGI_ERROR_DRIVER_INTERNAL_ERROR */;
+        if (hr != want) {
+            fprintf(stderr, "FAIL: GetParent on a %s: hr 0x%08x, want "
+                    "0x%08x\n", mismatch ? "reply not its own"
+                                         : "ref past the caller's room",
+                    (unsigned)hr, (unsigned)want);
+            failures++;
+        }
+    }
+    return failures ? -1 : 0;
+}
+
+/* A reply that fails after an in/out count was decoded hands the caller
+ * back the count it passed, and zeroes the buffer it passed for the
+ * size it passed: ID3D12Object::GetPrivateData answered with 8 bytes of
+ * which the window holds 4. */
+static int test_guest_failed_call_keeps_inout(void)
+{
+    uint8_t reply[128];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    put_reply_header(&enc, NPT_CMD_TYPE(255, NPT_IFACE_ID_ID3D12Object,
+                                        NPT_METHOD_ID3D12Object_GetPrivateData),
+                     0);
+    const UINT size_out = 8;
+    (void)npt_encode_simple_pointer(&enc, &size_out);
+    npt_encode_UINT(&enc, &size_out);
+    npt_encode_array_count(&enc, size_out);
+    const uint8_t data[4] = { 1, 2, 3, 4 };
+    npt_cs_encoder_write(&enc, sizeof(data), data, sizeof(data));
+
+    const GUID guid = {0};
+    uint8_t out[12];
+    UINT size = sizeof(out);
+    memset(out, 0xAB, sizeof(out));
+    npt_test_reply_data = reply;
+    npt_test_reply_size = npt_test_encoder_written(&enc, reply);
+    HRESULT hr = npt_call_ID3D12Object_GetPrivateData(NULL, 0xDEAD, &guid,
+                                                      &size, out);
+    npt_test_reply_data = NULL;
+    npt_test_reply_size = 0;
+
+    bool zero = true;
+    for (size_t b = 0; b < sizeof(out); b++)
+        zero = zero && out[b] == 0;
+    if (hr >= 0 || size != sizeof(out) || !zero) {
+        fprintf(stderr, "FAIL: GetPrivateData on a short reply: hr 0x%08x, "
+                "size %u (want %zu, as passed), out[0] 0x%02x out[11] "
+                "0x%02x (want 0)\n", (unsigned)hr, size, sizeof(out),
+                out[0], out[11]);
+        return -1;
+    }
+    return 0;
+}
+
+/* D3D11CreateDevice's command asking for every output, and the window
+ * the guest reserves for its reply, for the host's half in
+ * test_roundtrip_manual.c. */
+size_t
+npt_guest_test_create_device_command(uint8_t *buf, size_t size,
+                                     size_t *window)
+{
+    ID3D11Device *device = NULL;
+    ID3D11DeviceContext *context = NULL;
+    D3D_FEATURE_LEVEL level = (D3D_FEATURE_LEVEL)0;
+    size_t cmd_size = npt_sizeof_D3D11CreateDevice(
+        NULL, D3D_DRIVER_TYPE_HARDWARE, 0, 0, NULL, 0, 7, &device, &level,
+        &context);
+    if (cmd_size > size)
+        return 0;
+    struct npt_cs_encoder enc = npt_test_encoder_init(buf, cmd_size);
+    npt_encode_D3D11CreateDevice(&enc, NPT_CMD_FLAG_REPLY, NULL,
+                                 D3D_DRIVER_TYPE_HARDWARE, 0, 0, NULL, 0, 7,
+                                 &device, &level, &context);
+    *window = npt_sizeof_D3D11CreateDevice_reply(
+        NULL, D3D_DRIVER_TYPE_HARDWARE, 0, 0, NULL, 0, 7, &device, &level,
+        &context);
+    return npt_test_encoder_written(&enc, buf);
+}
+
+/* A call whose reply the host cut drops the ids it minted for its
+ * objects, as the host releases what it registered under them: the
+ * caller of D3D11CreateDevice gets no object. */
+static int test_guest_cut_reply_drops_object_ids(void)
+{
+    uint8_t reply[64];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    struct npt_reply_header rh;
+    memset(&rh, 0, sizeof(rh));
+    rh.cmd_type = NPT_CMD_TYPE_TOPLEVEL(2, 0);
+    rh.reply_flags = NPT_REPLY_FLAG_TRUNCATED;
+    npt_cs_encoder_write(&enc, sizeof(rh), &rh, sizeof(rh));
+
+    ID3D11Device *device = NULL;
+    ID3D11DeviceContext *context = NULL;
+    D3D_FEATURE_LEVEL level = (D3D_FEATURE_LEVEL)0;
+    npt_test_reply_data = reply;
+    npt_test_reply_size = npt_test_encoder_written(&enc, reply);
+    HRESULT hr = npt_call_D3D11CreateDevice(NULL, NULL, D3D_DRIVER_TYPE_HARDWARE,
+                                            0, 0, NULL, 0, 7, &device,
+                                            &level, &context);
+    npt_test_reply_data = NULL;
+    npt_test_reply_size = 0;
+    if (hr >= 0 || device || context) {
+        fprintf(stderr, "FAIL: D3D11CreateDevice on a cut reply: hr 0x%08x, "
+                "device id %p, context id %p, want a failure and none\n",
+                (unsigned)hr, (void *)device, (void *)context);
+        return -1;
+    }
+    return 0;
 }
 
 /* GetResourceTiling asking for the packed mip description only: the
@@ -700,6 +1020,16 @@ static const struct guest_manual_test_entry guest_manual_tests[] = {
       test_guest_pointer_sized_array },
     { "guest CPU descriptor handles pass through the host-address hooks",
       test_guest_cpu_descriptor_host_address },
+    { "guest call fails on a reply the host cut at its window",
+      test_guest_truncated_reply_fails_call },
+    { "guest call fails on a reply that left the decoder fatal",
+      test_guest_decoder_fatal_fails_call },
+    { "guest HRESULT call fails on a reply that fails part way",
+      test_guest_mid_decode_failure_returns_error },
+    { "guest failed call leaves in/out counts as passed",
+      test_guest_failed_call_keeps_inout },
+    { "guest call on a cut reply drops the object ids it minted",
+      test_guest_cut_reply_drops_object_ids },
 };
 
 #define GUEST_MANUAL_TEST_COUNT \

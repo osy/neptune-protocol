@@ -79,6 +79,9 @@ class Gen:
         # Presence bit of each output the current call's presence word
         # covers, by parameter name (begin_call).
         self._presence_bits: dict = {}
+        # Decoders emitted that refuse a field outright (it has no wire
+        # form and is required), counted for reply_decode_outputs.
+        self._decode_refusals = 0
 
     # ------------------------------------------------------------------
     # Presence of the outputs a caller asked for
@@ -145,6 +148,139 @@ class Gen:
                 else f'{field.name}')
         body = [f'    {l}' if l.strip() else l for l in code.split('\n')]
         return '\n'.join([f'    if ({cond}) {{', *body, '    }'])
+
+    # ------------------------------------------------------------------
+    # A reply the guest cannot use
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def bool_returns(code: str) -> str:
+        """Guest reply decoders return whether the caller's outputs are
+        whole: every early return in an output's decode is a failure."""
+        return code.replace('return;', 'return false;')
+
+    def reply_decode_outputs(self, output_params,
+                             canonical: bool = False) -> str:
+        """Guest: decode a reply's outputs into the caller's, then say
+        whether they are whole.  They are not when any decode met a
+        malformed reply: an early return, or a fault it only flagged (an
+        array count that is not the one the call fixes, a read past the
+        window), which leaves the decoder fatal."""
+        parts = []
+        for p in output_params:
+            self._decode_refusals = 0
+            code = self.if_present(p, self.decode_output_param(
+                p, '', canonical=canonical))
+            parts.append(self.bool_returns(code))
+            if (self._decode_refusals and p.condition is None
+                    and self._presence_bit(p) is None):
+                # The output has no wire form and the decoder returns
+                # there whatever the reply holds: nothing after it runs.
+                return '\n'.join(parts)
+        parts.append('    return !npt_cs_decoder_get_fatal(dec);')
+        return '\n'.join(parts)
+
+    def _inout_snapshot_type(self, field) -> Optional[str]:
+        """The type an in/out parameter's value is kept in across the call
+        so a failed call can hand it back as the caller passed it, or None
+        when it has no fixed size (an in/out buffer, see
+        call_inout_snapshot)."""
+        if not (field.input and field.output) or field.indirection != 1:
+            return None
+        if field.count is not None or field.is_com_handle:
+            return None
+        if field.type_name in ('void', 'VOID', ''):
+            return None
+        return field.type_name
+
+    def call_inout_snapshot(self, params) -> str:
+        """Guest: keep the value of each in/out parameter as the caller
+        passed it, before the reply overwrites it, for call_failed.
+
+        An in/out buffer (CheckFeatureSupport's data, a key exchange's) is
+        not kept: it is the last output of its reply, so a reply that
+        fails has either not reached it or failed in decoding it."""
+        lines = []
+        outputs = [p for p in params if p.output]
+        for i, p in enumerate(outputs):
+            if not (p.input and p.output):
+                continue
+            ty = self._inout_snapshot_type(p)
+            if ty is None:
+                if p.indirection >= 1 and i != len(outputs) - 1:
+                    raise ValueError(
+                        f'{self._context}: in/out buffer {p.name} is not '
+                        f'the last output of the reply, so a reply failing '
+                        f'after it would hand the caller the host\'s half')
+                continue
+            lines += [f'    {ty} _in_{p.name};  /* as the caller passed it */',
+                      f'    memset(&_in_{p.name}, 0, sizeof(_in_{p.name}));',
+                      f'    if ({p.name}) _in_{p.name} = *{p.name};']
+        return '\n'.join(lines)
+
+    def call_failed(self, params, return_type,
+                    canonical: bool = False) -> str:
+        """Guest: what a call does with a reply that is not whole, so the
+        caller sees a failed call and no part of the reply.
+
+        Each in/out parameter gets back the value the caller passed
+        (call_inout_snapshot), and only then is each output-only one
+        zeroed, sized by the counts the caller passed, not those the
+        reply wrote.  An output COM handle of a canonical method is the
+        client thunk's to build from the reply refs, which are zeroed; any
+        other holds the id the guest minted for it, which is dropped, as
+        the host releases what it registered under it when it cut the
+        reply.  An HRESULT that is not already a failure becomes
+        DXGI_ERROR_DRIVER_INTERNAL_ERROR; any other return value is
+        zeroed."""
+        lines = []
+        for p in params:
+            if self._inout_snapshot_type(p) is not None:
+                lines.append(f'if ({p.name}) *{p.name} = _in_{p.name};')
+        for p in params:
+            if not p.output or p.input:
+                continue
+            if self.is_output_com_handle(p):
+                if not canonical:
+                    lines.append(self._zero_output_handle(p))
+                continue
+            lines.append(self._zero_output(p))
+        if canonical:
+            lines.append('memset(_refs, 0, sizeof(*_refs) * _ref_cap);')
+        if return_type == 'HRESULT':
+            lines.append('if ((HRESULT)_ret >= 0)')
+            lines.append('    _ret = (HRESULT)0x887A0020 '
+                         '/* DXGI_ERROR_DRIVER_INTERNAL_ERROR */;')
+        elif self.has_return(return_type):
+            lines.append('memset(&_ret, 0, sizeof(_ret));')
+        return '\n'.join(f'            {l}' for l in lines if l)
+
+    def _zero_output_handle(self, field) -> str:
+        name = field.name
+        count = self._get_count_expr(field, '')
+        if count is not None:
+            return (f'if ({name}) memset({name}, 0, '
+                    f'sizeof(*{name}) * (size_t)({count}));')
+        return f'if ({name}) *{name} = NULL;'
+
+    def _zero_output(self, field) -> str:
+        name = field.name
+        count = self._get_count_expr(field, '')
+        if field.indirection == 0:
+            if field.is_fixed_array and count:
+                return (f'if ({name}) memset({name}, 0, '
+                        f'sizeof(*{name}) * (size_t)({count}));')
+            return ''
+        if field.indirection >= 2:
+            return f'if ({name}) *{name} = NULL;'
+        if field.type_name in ('void', 'VOID'):
+            if count is None:
+                return ''
+            return f'if ({name}) memset({name}, 0, (size_t)({count}));'
+        if count is not None:
+            return (f'if ({name}) memset({name}, 0, '
+                    f'sizeof(*{name}) * (size_t)({count}));')
+        return f'if ({name}) memset({name}, 0, sizeof(*{name}));'
 
     # ------------------------------------------------------------------
     # Counted-array bounds checks
@@ -1307,6 +1443,8 @@ class Gen:
         # The host cannot rebuild the pointer, and the fields after it are
         # not on the wire either: a decoder that met one would hand the
         # callee whatever its storage held, so the call is rejected.
+        if op == 'decode':
+            self._decode_refusals += 1
         if self.is_host and op == 'decode':
             return [f'/* {field.name} ({field.type_name}) is not serializable */',
                     'npt_cs_decoder_set_fatal(dec);', 'return;']
@@ -1329,6 +1467,8 @@ class Gen:
             return [f'/* {field.name}: unsized optional, skip */',
                     f'(void)npt_decode_array_count_unchecked(dec);',
                     f'(void){acc};']
+        if op == 'decode':
+            self._decode_refusals += 1
         if op == 'sizeof':
             ctx = f" in {self._context}" if self._context else ""
             self.reg.warn(
@@ -2788,6 +2928,49 @@ class Gen:
                     continue
                 lines.append(f'{ind}npt_cs_handle_register_failed_guest_id('
                              f'ctx, {prefix}_guest_id_{f.name});')
+        return '\n'.join(lines)
+
+    def release_output_handles(self, params, prefix: str,
+                               canonical: bool = False,
+                               indent: int = 5) -> str:
+        """
+        Emit, for every output COM handle among `params`, the release of
+        the registration the call made for it: the id each slot is
+        registered under (a canonical method's reply refs, else the id the
+        guest minted), skipping 0.  Used when the call's reply was cut at
+        its window: the guest then fails the call and never learns of the
+        objects, so the host undoes their registrations, as the guest's
+        COM_RELEASE of each would, instead of holding them for the
+        context's lifetime under ids the guest has dropped.
+        """
+        ind = '    ' * indent
+        lines = []
+        for p in params:
+            if not p.output or not p.is_com_handle:
+                continue
+            inner = self._anonymous_inner_fields(p)
+            for f in (inner if inner is not None else [p]):
+                if f.indirection != 2:
+                    continue
+                if self._get_count_expr(f, prefix):
+                    ids = (f'{prefix}_refs_{f.name}' if canonical
+                           else f'{prefix}_guest_ids_{f.name}')
+                    elem = f'{ids}[_i].id' if canonical else f'{ids}[_i]'
+                    lines += [
+                        f'{ind}if ({ids}) {{',
+                        f'{ind}    for (uint32_t _i = 0; '
+                        f'_i < {prefix}_guest_id_count_{f.name}; _i++) {{',
+                        f'{ind}        if ({elem})',
+                        f'{ind}            npt_cs_handle_release_guest_id('
+                        f'ctx, {elem});',
+                        f'{ind}    }}',
+                        f'{ind}}}',
+                    ]
+                    continue
+                one = (f'{prefix}_ref_{f.name}.id' if canonical
+                       else f'{prefix}_guest_id_{f.name}')
+                lines += [f'{ind}if ({one})',
+                          f'{ind}    npt_cs_handle_release_guest_id(ctx, {one});']
         return '\n'.join(lines)
 
     def riid_exprs_for(self, params, prefix: str) -> dict:

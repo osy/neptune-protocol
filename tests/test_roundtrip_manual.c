@@ -17,6 +17,8 @@
 
 int npt_test_log_count;
 uint64_t npt_test_host_address_offset;
+const uint8_t *npt_test_reply_data;
+size_t npt_test_reply_size;
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
@@ -1696,7 +1698,7 @@ static int test_manual_bounds_output_handles(void)
  * no constant ranges; return whether the decoder went fatal. */
 static bool decode_ps_cb1(UINT start, UINT num)
 {
-    uint8_t buf[128];
+    uint8_t buf[256];
     struct npt_cs_encoder enc = npt_test_encoder_init(buf, sizeof(buf));
     npt_encode_UINT(&enc, &start);
     npt_encode_UINT(&enc, &num);
@@ -2243,6 +2245,149 @@ static int test_manual_optional_outputs_counted_left_out(void)
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* Replies cut at their window                                         */
+/* ------------------------------------------------------------------ */
+
+extern int npt_guest_test_footprints_call_zeroed(const uint8_t *reply,
+                                                 size_t size);
+
+/* The host's encoder cuts a reply that does not fit the window the guest
+ * gave it and marks it (npt_reply_mark_truncated, at the cut).  However
+ * much of GetCopyableFootprints' outputs got through, the guest's call
+ * hands none of them back: a void call leaves them zeroed. */
+static int test_manual_truncated_reply_zeroes_outputs(void)
+{
+    uint8_t cmd[256];
+    size_t window = 0;
+    size_t cmd_size = npt_guest_test_footprints_command(cmd, sizeof(cmd),
+                                                        true, &window);
+    const size_t hdr = sizeof(struct npt_command_header);
+    struct npt_cs_decoder dec = npt_test_decoder_init(cmd + hdr, cmd_size - hdr);
+    struct npt_command_ID3D12Device_GetCopyableFootprints args;
+    memset(&args, 0, sizeof(args));
+    npt_decode_ID3D12Device_GetCopyableFootprints_args_temp(&dec, &args);
+    if (dec.fatal || !args.pLayouts || !args.pTotalBytes) {
+        fprintf(stderr, "FAIL: GetCopyableFootprints command did not decode\n");
+        npt_test_cleanup(&dec);
+        return -1;
+    }
+    for (UINT i = 0; i < args.NumSubresources; i++) {
+        args.pNumRows[i] = 256u >> i;
+        args.pRowSizeInBytes[i] = 1024u >> i;
+    }
+    *args.pTotalBytes = FOOTPRINT_TOTAL;
+
+    int result = 0;
+    /* Cut inside the arrays, and with only the header left. */
+    const size_t cuts[] = { window - 16, sizeof(struct npt_reply_header) };
+    for (size_t c = 0; c < sizeof(cuts) / sizeof(cuts[0]); c++) {
+        uint8_t reply[1024];
+        memset(reply, 0, sizeof(reply));
+        struct npt_cs_encoder enc = npt_test_encoder_init(reply, cuts[c]);
+        npt_encode_ID3D12Device_GetCopyableFootprints_reply(&enc, &args);
+        size_t written = npt_test_encoder_written(&enc, reply);
+        if (!enc.truncated) {
+            fprintf(stderr, "FAIL: a %zu-byte window did not cut the reply\n",
+                    cuts[c]);
+            result = -1;
+            continue;
+        }
+        npt_reply_mark_truncated(reply, written);
+        if (npt_guest_test_footprints_call_zeroed(reply, window))
+            result = -1;
+    }
+    npt_test_cleanup(&dec);
+    return result;
+}
+
+/* ------------------------------------------------------------------ */
+/* Objects of a call whose reply was cut                               */
+/* ------------------------------------------------------------------ */
+
+static npt_object_id released_ids[8];
+static int released_count;
+
+void
+npt_cs_handle_release_guest_id(struct npt_dispatch_context *ctx,
+                               npt_object_id id)
+{
+    (void)ctx;
+    if (released_count < (int)(sizeof(released_ids) / sizeof(released_ids[0])))
+        released_ids[released_count] = id;
+    released_count++;
+}
+
+static HRESULT
+create_device_override(struct npt_dispatch_context *ctx,
+                       struct npt_command_D3D11CreateDevice *args)
+{
+    (void)ctx;
+    if (args->ppDevice)
+        *args->ppDevice = (ID3D11Device *)(uintptr_t)0x1000;
+    if (args->ppImmediateContext)
+        *args->ppImmediateContext = (ID3D11DeviceContext *)(uintptr_t)0x2000;
+    if (args->pFeatureLevel)
+        *args->pFeatureLevel = (D3D_FEATURE_LEVEL)0xb000;
+    return 0;
+}
+
+extern size_t npt_guest_test_create_device_command(uint8_t *buf, size_t size,
+                                                   size_t *window);
+
+/* The host has run D3D11CreateDevice and registered its device and
+ * context under the ids the guest minted by the time it finds the reply
+ * does not fit the window; the guest will fail the call and drop the
+ * ids, so the host releases both registrations.  A reply that fits
+ * releases nothing. */
+static int test_manual_cut_reply_releases_objects(void)
+{
+    int result = 0;
+    for (int cut = 0; cut < 2; cut++) {
+        uint8_t cmd[512];
+        size_t window = 0;
+        size_t n = npt_guest_test_create_device_command(cmd, sizeof(cmd),
+                                                        &window);
+        struct npt_cs_decoder dec = npt_test_decoder_init(cmd, n);
+        uint8_t reply[256];
+        memset(reply, 0, sizeof(reply));
+        struct npt_cs_encoder enc =
+            npt_test_encoder_init(reply, cut ? window - 4 : window);
+        struct npt_dispatch_toplevel_overrides overrides;
+        memset(&overrides, 0, sizeof(overrides));
+        overrides.D3D11CreateDevice = create_device_override;
+        struct npt_dispatch_context ctx;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.decoder = &dec;
+        ctx.encoder = &enc;
+        ctx.toplevel_dispatch_overrides = &overrides;
+
+        released_count = 0;
+        npt_dispatch_command(&ctx);
+        const bool fatal = dec.fatal;
+        npt_test_cleanup(&dec);
+        if (fatal || enc.truncated != (bool)cut) {
+            fprintf(stderr, "FAIL: D3D11CreateDevice into a %zu-byte window: "
+                    "%s\n", cut ? window - 4 : window,
+                    fatal ? "decode went fatal" : "the reply was not cut "
+                    "as the test meant");
+            result = -1;
+            continue;
+        }
+        const bool ok = cut ? released_count == 2 && released_ids[0] &&
+                                  released_ids[1] &&
+                                  released_ids[0] != released_ids[1]
+                            : released_count == 0;
+        if (!ok) {
+            fprintf(stderr, "FAIL: D3D11CreateDevice with a %s reply released "
+                    "%d registration(s), want %d\n", cut ? "cut" : "whole",
+                    released_count, cut ? 2 : 0);
+            result = -1;
+        }
+    }
+    return result;
+}
+
 /* Append a reply-less Draw whose header claims `tail` bytes more than
  * its parameters take. */
 static size_t put_draw(uint8_t *buf, size_t tail)
@@ -2417,6 +2562,10 @@ static const struct manual_test_entry manual_tests[] = {
       test_manual_optional_outputs_counted_left_out },
     { "optional outputs: GetPrivateData with a NULL pData is a size query",
       test_manual_optional_outputs_size_query },
+    { "reply cut at its window: the call hands back no output",
+      test_manual_truncated_reply_zeroes_outputs },
+    { "reply cut at its window: the host releases the call's objects",
+      test_manual_cut_reply_releases_objects },
     { "dispatch honours cmd_size", test_manual_dispatch_cmd_size },
     { "dispatch ID3D12Resource::Map",
       test_manual_dispatch_Map },

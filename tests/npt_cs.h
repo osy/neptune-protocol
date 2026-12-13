@@ -122,6 +122,9 @@ extern int npt_test_log_count;
 struct npt_cs_encoder {
    uint8_t *cur;
    const uint8_t *end;
+   /* Like the host's: a write that does not fit cuts the stream there,
+    * and nothing after it is written. */
+   bool truncated;
 };
 
 static inline void
@@ -131,8 +134,12 @@ npt_cs_encoder_write(struct npt_cs_encoder *enc,
                      size_t val_size)
 {
    assert(val_size <= size);
-   if (unlikely(size > (size_t)(enc->end - enc->cur)))
+   if (unlikely(enc->truncated))
       return;
+   if (unlikely(size > (size_t)(enc->end - enc->cur))) {
+      enc->truncated = true;
+      return;
+   }
    if (enc->cur != val)
       memcpy(enc->cur, val, val_size);
    enc->cur += size;
@@ -155,6 +162,12 @@ static inline void
 npt_cs_encoder_release(struct npt_cs_encoder *enc)
 {
    (void)enc;
+}
+
+static inline bool
+npt_cs_encoder_get_truncated(const struct npt_cs_encoder *enc)
+{
+   return enc->truncated;
 }
 
 /* ------------------------------------------------------------------ */
@@ -181,6 +194,9 @@ npt_cs_decoder_read(struct npt_cs_decoder *dec,
 {
    assert(val_size <= size);
    if (unlikely(size > (size_t)(dec->end - dec->cur))) {
+      /* As the host's and the guest's: a read past the end of the stream
+       * is a malformed one. */
+      dec->fatal = true;
       memset(val, 0, val_size);
       return;
    }
@@ -293,6 +309,7 @@ npt_ring_submit_command_init(struct npt_ring *ring,
    submit->reply_size = reply_size;
    submit->enc.cur = (uint8_t *)cmd_data;
    submit->enc.end = (uint8_t *)cmd_data + cmd_size;
+   submit->enc.truncated = false;
    submit->staged = false;
    return &submit->enc;
 }
@@ -304,6 +321,11 @@ npt_ring_submit_command(struct npt_ring *ring,
    (void)ring; (void)submit;
 }
 
+/* The reply a synchronous call gets: what a test sets here, cut at the
+ * window the call reserved, else nothing. */
+extern const uint8_t *npt_test_reply_data;
+extern size_t npt_test_reply_size;
+
 static inline struct npt_cs_decoder *
 npt_ring_get_command_reply(struct npt_ring *ring,
                            struct npt_ring_submit_command *submit)
@@ -311,8 +333,12 @@ npt_ring_get_command_reply(struct npt_ring *ring,
    (void)ring;
    if (!submit->reply_size)
       return NULL;
-   submit->dec.cur = NULL;
-   submit->dec.end = NULL;
+   size_t size = npt_test_reply_size < submit->reply_size
+                    ? npt_test_reply_size : submit->reply_size;
+   submit->dec.cur = npt_test_reply_data;
+   submit->dec.end = npt_test_reply_data ? npt_test_reply_data + size : NULL;
+   submit->dec.temp_head = NULL;
+   submit->dec.fatal = false;
    return &submit->dec;
 }
 
@@ -383,6 +409,11 @@ npt_cs_handle_register_failed_guest_id(struct npt_dispatch_context *ctx,
 {
    (void)ctx; (void)guest_id;
 }
+
+/* Defined in test_roundtrip_manual.c: records each id it is given. */
+void
+npt_cs_handle_release_guest_id(struct npt_dispatch_context *ctx,
+                               npt_object_id id);
 
 /* Defined in test_roundtrip_manual.c, after npt_protocol_defs.h has
  * declared struct npt_wire_object_ref: answers every slot as a fresh
