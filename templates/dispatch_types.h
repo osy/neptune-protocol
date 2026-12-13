@@ -39,8 +39,12 @@ struct npt_command_${func.name};
 /* COM vtable function pointer typedefs                                */
 /* ================================================================== */
 
-% for iface in ALL_INTERFACES:
-% for method in [m for m in iface.methods if m.on_wire]:
+/* Every vtable slot a back end can be called through, on the wire or
+ * not: a host calls some directly (virglrenderer maps resources through
+ * ID3D11DeviceContext::Map, which the guest never sends).  A method
+ * returning a pointer has none. */
+% for iface in VTBL_INTERFACES:
+% for method in [m for m in iface.methods if not m.return_indirection]:
 <%
     pfn_name, typedef_str, call_args, vtable_idx = GEN.vtable_call_args(method, iface.name)
 %>\

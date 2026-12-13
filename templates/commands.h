@@ -40,13 +40,9 @@ def method_full_name(iface_name, method_name):
     output_params = [p for p in method.params if p.output]
     _has_ret = GEN.has_return(method.return_type)
     _is_scalar = GEN.is_scalar_return(method.return_type)
-    # True when the reply contains a type whose wire size is runtime-
-    # unbounded (DRED chain pointers, root-signature parameter arrays,
-    # ...).  Such methods cannot use a pre-reserved fixed-size reply
-    # slot, so the host encode_reply sets the encoder fatal flag and
-    # the guest decode path takes the reply-mismatch branch and
-    # returns the documented default for the call's return type.
-    _reply_unsupported = GEN.method_reply_is_unsupported(method)
+    # A reply no window can hold is refused: the method is marked
+    # unsupported instead (Gen.require_reply_bounded).
+    GEN.require_reply_bounded(method)
     # canonical (registry): the reply names the id each returned object
     # is registered under; the command struct carries one
     # npt_wire_object_ref per output slot for the host to fill.
@@ -174,18 +170,12 @@ void\
     const int max_mode = 1;
     (void)max_mode;  /* unused when the reply has no struct/union outputs */
     size_t cmd_size = sizeof(struct npt_reply_header);
-% if _reply_unsupported:
-    /* Reply has runtime-unbounded wire size; reserve only the header.
-     * Host encode_reply sets the encoder fatal flag and the guest
-     * decode path returns the documented default. */
-% else:
 % if _has_ret and not _is_scalar:
     cmd_size += ${GEN.reply_payload_size_expr(method.return_type)};
 % endif
 % for p in all_params:
 ${GEN.if_present(p, GEN.sizeof_output_param(p, '', 'cmd_size', canonical=_canonical))}
 % endfor
-% endif
     return cmd_size;
 }
 
@@ -245,16 +235,6 @@ static inline void
 npt_encode_${fname}_reply(struct npt_cs_encoder *enc,
 ${' ' * (len('npt_encode_') + len(fname) + len('_reply') + 1)}const struct npt_command_${fname} *args)
 {
-% if _reply_unsupported:
-    /* ${iface.name}::${method.name}: reply contains a type with
-     * runtime-unbounded wire size (e.g. DRED chain pointers, root-
-     * signature parameter arrays).  A pre-reserved fixed-size reply
-     * slot cannot represent this without truncating the host data, so
-     * the guest gets a clean reply-mismatch via the encoder fatal
-     * flag rather than a corrupted stream. */
-    npt_cs_encoder_set_fatal(enc);
-    return;
-% else:
     struct npt_reply_header _reply = {
         .cmd_type = NPT_CMD_TYPE(255, NPT_IFACE_ID_${iface.name},
                                  NPT_METHOD_${fname}),
@@ -286,7 +266,6 @@ ${' ' * (len('npt_encode_') + len(fname) + len('_reply') + 1)}const struct npt_c
 % endif
 ${GEN.if_present(p, _enc, 'args->')}
 % endfor
-% endif
 }
 
 <%
@@ -693,7 +672,7 @@ ${_failed}
     _has_ret = GEN.has_return(func.return_type)
     _is_scalar = GEN.is_scalar_return(func.return_type)
     # See the corresponding comment in the method block above.
-    _reply_unsupported = GEN.method_reply_is_unsupported(func)
+    GEN.require_reply_bounded(func)
 %>\
 /*
  * ${func.name} (group ${func.group}, id ${func.id})
@@ -796,16 +775,12 @@ void\
     const int max_mode = 1;
     (void)max_mode;
     size_t cmd_size = sizeof(struct npt_reply_header);
-% if _reply_unsupported:
-    /* Reply has runtime-unbounded wire size; reserve only the header. */
-% else:
 % if _has_ret and not _is_scalar:
     cmd_size += ${GEN.reply_payload_size_expr(func.return_type)};
 % endif
 % for p in all_params:
 ${GEN.if_present(p, GEN.sizeof_output_param(p, '', 'cmd_size'))}
 % endfor
-% endif
     return cmd_size;
 }
 
@@ -865,14 +840,6 @@ static inline void
 npt_encode_${fname}_reply(struct npt_cs_encoder *enc,
 ${' ' * (len('npt_encode_') + len(fname) + len('_reply') + 1)}const struct npt_command_${fname} *args)
 {
-% if _reply_unsupported:
-    /* ${func.name}: reply has runtime-unbounded wire size; cannot use
-     * a fixed-size reply slot.  Set the encoder fatal flag so the
-     * guest's reply decoder takes the mismatch branch and returns the
-     * documented default. */
-    npt_cs_encoder_set_fatal(enc);
-    return;
-% else:
     struct npt_reply_header _reply = {
         .cmd_type = NPT_CMD_TYPE_TOPLEVEL(${func.group}, ${func.id}),
 % if _is_scalar:
@@ -903,7 +870,6 @@ ${' ' * (len('npt_encode_') + len(fname) + len('_reply') + 1)}const struct npt_c
 % endif
 ${GEN.if_present(p, _enc, 'args->')}
 % endfor
-% endif
 }
 
 static inline void

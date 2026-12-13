@@ -2608,9 +2608,7 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
 
     out.write(f'\n    size_t w2_actual = npt_test_encoder_written(&enc, w2);\n')
     out.write(f'    int result = npt_wire_compare("REPLY_{fname}", buf, size, w2, w2_actual);\n')
-    # An empty buffer is a reply the host refused to write (an unbounded
-    # one, see method_reply_is_unsupported), which the guest must refuse.
-    out.write(f'    if (!whole && size) {{\n')
+    out.write(f'    if (!whole) {{\n')
     out.write(f'        fprintf(stderr, "FAIL: REPLY_{fname}: the guest decoder '
               f'refused a well-formed reply\\n");\n')
     out.write(f'        result = -1;\n')

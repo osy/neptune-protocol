@@ -66,11 +66,27 @@ test_roundtrip_host_lib = static_library(
   c_args: test_c_args,
 )
 
+# One client family, built against the tests' npt_com.h, so the tests can
+# call its default thunks: the DRED family's methods are unsupported, and
+# fail without going to the host.  test_client_dred.c includes its source;
+# the header here only orders the build after the client target.  (The
+# other client sources are left out: each needs the consumer's whole
+# object model.)
+test_client_sources = ['test_client_dred.c']
+i = 0
+foreach family : command_headers
+  if family == 'id3d12deviceremovedextendeddata'
+    test_client_sources += npt_protocol_client[i]
+  endif
+  i += 2
+endforeach
+
 test_roundtrip_guest_lib = static_library(
   'test_roundtrip_guest',
   npt_testgen[0],  # test_roundtrip_guest.c
   'test_roundtrip_manual_guest.c',
   npt_testgen[3],  # npt_test_ids.h (header dep)
+  test_client_sources,
   npt_protocol_guest,
   npt_protocol_host,  # for npt_protocol_defs.h
   npt_protocol_directx_types,

@@ -391,7 +391,7 @@
     {
       "name": "ID3D11DeviceContext",
       "methods": [
-        {"name": "Map",                "skip_default": true},
+        {"name": "Map",                "unsupported": true},
         {"name": "Unmap",              "skip_default": true},
         {"name": "UpdateSubresource",  "skip_default": true},
         {"name": "VSSetConstantBuffers", "params": [{"name": "NumBuffers", "slot_range": {"limit": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT", "start": "StartSlot"}}]},
@@ -600,7 +600,36 @@
     {
       "name": "ID3D12WorkGraphProperties",
       "methods": [
-        {"name": "GetProgramName", "unsupported": true}
+        {"name": "GetProgramName", "unsupported": true},
+        {"name": "GetNodeID", "unsupported": true},
+        {"name": "GetEntrypointID", "unsupported": true}
+      ]
+    },
+    {
+      "name": "ID3D12Device5",
+      "methods": [
+        {"name": "EnumerateMetaCommands", "unsupported": true},
+        {"name": "EnumerateMetaCommandParameters", "unsupported": true}
+      ]
+    },
+    {
+      "name": "ID3D12DeviceRemovedExtendedData",
+      "methods": [
+        {"name": "GetAutoBreadcrumbsOutput", "unsupported": true},
+        {"name": "GetPageFaultAllocationOutput", "unsupported": true}
+      ]
+    },
+    {
+      "name": "ID3D12DeviceRemovedExtendedData1",
+      "methods": [
+        {"name": "GetAutoBreadcrumbsOutput1", "unsupported": true},
+        {"name": "GetPageFaultAllocationOutput1", "unsupported": true}
+      ]
+    },
+    {
+      "name": "ID3D12DeviceRemovedExtendedData2",
+      "methods": [
+        {"name": "GetPageFaultAllocationOutput2", "unsupported": true}
       ]
     },
     {

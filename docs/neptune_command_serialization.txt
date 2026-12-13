@@ -376,7 +376,11 @@ type, or a record that does not fit `SizeInBytes`, is not serializable.
 
 A method the overlay marks `unsupported`, and every method returning a
 pointer, has no command: no cmd_type is routed for it and its client thunk
-fails the call locally.
+fails the call locally.  A method must be marked so when its reply has no
+bounded size (a type whose wire size only its contents give, such as a
+DRED breadcrumb chain or a work graph node's name): the sender reserves a
+reply's window before the receiver fills it, so no window could hold such a
+reply, and the generator refuses one on the wire.
 
 ### Others
 

@@ -65,8 +65,6 @@ class Gen:
         self.is_host = is_host
         self.is_guest = not is_host
         self._context = ''  # current struct/method name for warnings
-        # Dedup for `_warn_unsupported`: (method_name, type_name, where).
-        self._unsupported_seen: set = set()
         # Counted input arrays decoded so far in the command currently being
         # emitted, as (wire-count variable, count expression) pairs.
         self._counted_arrays: list = []
@@ -1300,10 +1298,8 @@ class Gen:
 
         Returns a string containing the C expression.  Returns ``'0'``
         for types whose wire size is runtime-unbounded
-        (`TypeRegistry.is_dynamic_wire_size`); the template caller is
-        expected to gate the surrounding reply path on
-        `method_reply_is_unsupported` so the 0-byte estimate does not
-        lead to a runtime overflow.
+        (`TypeRegistry.is_dynamic_wire_size`); no call on the wire has
+        such a reply (`require_reply_bounded`).
 
         For statically-bounded types this calls the per-type sizing
         helper with ``max_mode = 1`` and a zero-initialised dummy
@@ -1328,24 +1324,17 @@ class Gen:
         # per-type helper signature is uniform.
         return f'npt_sizeof_{type_name}(&(const {type_name}){{0}}, 1)'
 
-    def method_reply_is_unsupported(self, method_or_func):
-        """True iff this method/function's reply contains a type whose
-        wire size is unbounded at codegen time.
-
-        When True, the templates emit stubs for `npt_sizeof_..._reply`
-        (just `sizeof(reply_header)`) and `npt_encode_..._reply`
-        (`npt_cs_encoder_set_fatal(enc); return;`).  The guest's existing
-        reply-header mismatch path then surfaces the failure to the
-        caller without overflowing the fixed-size reply slot.
-
-        Used by `templates/commands.h` to gate both the method and
-        function reply paths.
-        """
+    def reply_unbounded(self, method_or_func):
+        """Where this method's or function's reply holds a type whose wire
+        size has no bound at codegen time (a DRED breadcrumb chain, a
+        node id's name), as a description, or None.  The guest reserves a
+        reply's window before the host fills it, so no window can hold
+        such a reply: the host would refuse to encode it, and the call
+        would have run on the host for nothing."""
         ret = getattr(method_or_func, 'return_type', None)
         if ret and self.has_return(ret) and not self.is_scalar_return(ret):
             if self.reg.is_dynamic_wire_size(ret):
-                self._warn_unsupported(method_or_func, ret, 'return type')
-                return True
+                return f"its return type '{ret}'"
         for p in getattr(method_or_func, 'params', []) or []:
             if not p.output:
                 continue
@@ -1353,8 +1342,8 @@ class Gen:
                 continue
             # Blobs (void* with byte count) and strings have runtime
             # length but the count is already known to the sizing pass,
-            # so they're not "unsupported" — only typed payloads whose
-            # struct content is dynamic.
+            # so they're bounded -- only typed payloads whose struct
+            # content is dynamic are not.
             if p.is_blob:
                 continue
             if (self.reg.is_string_type(p) or self.reg.is_wstring_type(p)):
@@ -1362,22 +1351,22 @@ class Gen:
             if not p.type_name:
                 continue
             if self.reg.is_dynamic_wire_size(p.type_name):
-                self._warn_unsupported(method_or_func, p.type_name,
-                                       f'output param {p.name!r}')
-                return True
-        return False
+                return f"output {p.name} of type '{p.type_name}'"
+        return None
 
-    def _warn_unsupported(self, method_or_func, type_name, where):
-        """Emit a one-line codegen warning for an unsupported reply."""
-        name = getattr(method_or_func, 'name', '<anon>')
-        key = (name, type_name, where)
-        if key in self._unsupported_seen:
-            return
-        self._unsupported_seen.add(key)
-        self.reg.warn(
-            f"{name}: reply not supported — {where} is "
-            f"'{type_name}' which has unbounded wire size; the guest "
-            f"call will return a fatal-mismatch default")
+    def require_reply_bounded(self, method_or_func) -> str:
+        """A call on the wire must have a reply a window can hold
+        (reply_unbounded).  A method whose reply has no bound is marked
+        unsupported in the overlay, so that it has no command and its
+        default thunk fails it without going to the host; a top-level
+        function has no such mark, and none has such a reply."""
+        where = self.reply_unbounded(method_or_func)
+        if where is not None:
+            raise ValueError(
+                f'{self._context}: {where} has no bounded wire size, so no '
+                f'reply window can hold the reply: mark the method '
+                f'unsupported in the overlay')
+        return ''
 
     # ------------------------------------------------------------------
     # Internal: field classification
@@ -1773,9 +1762,8 @@ class Gen:
                 # format adds per fixed array, and `sizeof(union)`
                 # covers the largest variant), or `0` for types whose
                 # wire size is runtime-unbounded — in the latter case
-                # the surrounding method is marked unsupported by
-                # `method_reply_is_unsupported` and the template emits
-                # a fatal-flag stub instead of a working reply path.
+                # the surrounding method is marked unsupported in the
+                # overlay and never reaches here (`require_reply_bounded`).
                 if field.type_name == 'void':
                     return [
                         f'{dst} += npt_sizeof_simple_pointer((const void *)1);',

@@ -133,7 +133,9 @@ npt_protocol_host_outputs += [
 # encode/decode headers via the umbrella) but must NOT auto-compile the
 # client .c files.  Meson auto-compiles every .c output of a custom_target
 # listed as an executable() source, so keeping the client outputs on a
-# separate target that test_guest doesn't reference avoids the issue.
+# separate target that test_guest doesn't list whole avoids the issue.
+# (The tests take one family's header from it, and build that family's
+# source against their own npt_com.h: see tests/meson.build.)
 #
 # The client custom_target invokes the same npt_protocol.py script with
 # the --client-only flag, which runs only the client generation pass.

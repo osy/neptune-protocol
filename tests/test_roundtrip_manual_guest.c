@@ -11,6 +11,7 @@
 
 #include "npt_cs.h"
 #include "npt_protocol_guest.h"
+#include "npt_protocol_client_id3d12deviceremovedextendeddata.h"
 #include "npt_test_harness.h"
 
 #pragma GCC diagnostic push
@@ -214,49 +215,33 @@ static int test_guest_reply_size_upper_bound_meta(void)
 }
 
 /* ================================================================== */
-/* Unsupported-reply guest-side decode                                */
+/* Calls no reply window can hold                                     */
 /* ================================================================== */
 
 /*
- * When a reply contains a type with runtime-unbounded wire size (DRED
- * chains, root-signature parameter arrays, ...) the host's encode_reply
- * is a fatal-flag stub that writes nothing.  The guest reserves only
- * the header bytes, then `npt_decode_..._reply` reads a zeroed slot,
- * detects the cmd_type mismatch, and returns the documented default
- * for the call's return type (HRESULT → DXGI_ERROR_DEVICE_REMOVED).
- *
- * This test pins:
- *   - The guest's reply-size estimate is exactly `sizeof(reply_header)`.
- *   - Decoding a zero-init reply slot returns DXGI_ERROR_DEVICE_REMOVED
- *     instead of garbage or asserting.
- *   - The output buffer is left untouched (the existing mismatch path
- *     only zeros the return value, not output params).
+ * A method whose reply has no bounded wire size (a DRED breadcrumb chain,
+ * a work graph node's name) is marked unsupported: it has no command,
+ * and its default thunk fails it with E_NOTIMPL and a zeroed output
+ * without going to the host, which would only run it and refuse to
+ * encode the reply (Gen.require_reply_bounded).
  */
-static int test_guest_unsupported_reply_DRED_decode(void)
+static int test_guest_unbounded_reply_fails_unsent(void)
 {
-    const size_t reserved =
-        npt_sizeof_ID3D12DeviceRemovedExtendedData_GetAutoBreadcrumbsOutput_reply(NULL);
-    if (reserved != sizeof(struct npt_reply_header)) {
-        fprintf(stderr, "FAIL: DRED unsupported reply reserves %zu bytes; "
-                "expected exactly sizeof(reply_header)=%zu\n",
-                reserved, sizeof(struct npt_reply_header));
-        return -1;
-    }
-
-    /* Simulate "host wrote nothing" — reply slot is zero-init. */
-    uint8_t reply_buf[64] = {0};
-    struct npt_cs_decoder dec = npt_test_decoder_init(reply_buf, reserved);
     D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT output;
-    memset(&output, 0xAB, sizeof(output));  /* sentinel */
-    HRESULT ret = (HRESULT)0;
-    npt_decode_ID3D12DeviceRemovedExtendedData_GetAutoBreadcrumbsOutput_reply(
-        &dec, &output, &ret);
-
-    const HRESULT expected = (HRESULT)0x887A0005; /* DXGI_ERROR_DEVICE_REMOVED */
-    if (ret != expected) {
-        fprintf(stderr, "FAIL: DRED unsupported reply decode returned "
-                "0x%08x; expected 0x%08x (DXGI_ERROR_DEVICE_REMOVED)\n",
-                (unsigned)ret, (unsigned)expected);
+    memset(&output, 0xAB, sizeof(output));
+    const int submits_before = npt_test_submit_count;
+    HRESULT hr = npt_id3d12deviceremovedextendeddata_default_GetAutoBreadcrumbsOutput(
+        NULL, &output);
+    const int submits = npt_test_submit_count - submits_before;
+    const uint8_t *b = (const uint8_t *)&output;
+    bool zero = true;
+    for (size_t i = 0; i < sizeof(output); i++)
+        zero = zero && b[i] == 0;
+    if (hr != (HRESULT)0x80004001 /* E_NOTIMPL */ || !zero || submits) {
+        fprintf(stderr, "FAIL: ID3D12DeviceRemovedExtendedData::"
+                "GetAutoBreadcrumbsOutput: hr 0x%08x, output %s, %d "
+                "command(s) sent; want E_NOTIMPL, zeroed and none\n",
+                (unsigned)hr, zero ? "zeroed" : "not zeroed", submits);
         return -1;
     }
     return 0;
@@ -1246,8 +1231,8 @@ static const struct guest_manual_test_entry guest_manual_tests[] = {
       test_guest_PSGetShaderResources_null_views_nonzero_count },
     { "guest reply size upper-bound invariant (meta)",
       test_guest_reply_size_upper_bound_meta },
-    { "guest decode DRED GetAutoBreadcrumbsOutput unsupported reply default",
-      test_guest_unsupported_reply_DRED_decode },
+    { "guest call fails, unsent, when no reply window can hold its reply",
+      test_guest_unbounded_reply_fails_unsent },
     { "guest pointer-sized types encode by value",
       test_guest_pointer_sized_encode },
     { "guest pointer-sized types decode by value",
