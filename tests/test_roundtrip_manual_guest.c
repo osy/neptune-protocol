@@ -909,6 +909,27 @@ static int test_guest_unserializable_reply_fails_call(void)
     return failures ? -1 : 0;
 }
 
+/* Decodes a D3D12SerializeRootSignature reply as the guest's call does,
+ * with room for 64 bytes of blob and `text_size` of error text.  Returns
+ * how many bytes of error text the reply said it carried, the text in
+ * `text`, or -1 when it did not decode whole or the call succeeded. */
+int
+npt_guest_test_serialize_error_reply(const uint8_t *reply, size_t size,
+                                     char *text, size_t text_size)
+{
+    uint8_t blob[64];
+    UINT blob_size = sizeof(blob), error_size = (UINT)text_size;
+    HRESULT hr = 0;
+    memset(text, 0, text_size);
+    struct npt_cs_decoder dec = npt_test_decoder_init(reply, size);
+    bool whole = npt_decode_D3D12SerializeRootSignature_reply(
+        &dec, &blob_size, blob, &error_size, text, &hr);
+    npt_test_cleanup(&dec);
+    if (!whole || hr >= 0)
+        return -1;
+    return text[0] ? (int)error_size : 0;
+}
+
 /* D3D11CreateDevice's command asking for every output, and the window
  * the guest reserves for its reply, for the host's half in
  * test_roundtrip_manual.c. */

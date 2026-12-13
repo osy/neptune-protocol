@@ -1020,7 +1020,9 @@ class Gen:
         """Encode a reply output parameter (host-side).  `failed` is a C
         condition true when the call failed; an output array with a
         capacity then carries nothing, so the guest leaves the caller's
-        buffer as the API does (GetPrivateData's DXGI_ERROR_MORE_DATA)."""
+        buffer as the API does (GetPrivateData's DXGI_ERROR_MORE_DATA),
+        unless it is one the callee fills only on failure (an error blob,
+        NptField.failure_output)."""
         if self.is_output_com_handle(field):
             if not canonical:
                 return (f'/* skip {prefix}{field.name} (guest-allocated id, '
@@ -1046,7 +1048,7 @@ class Gen:
         cap = f'{prefix}_cap_{field.name}'
         n = f'_n_{field.name}'
         bounded = f'(uint64_t)({raw}) < {cap} ? (uint64_t)({raw}) : {cap}'
-        if failed:
+        if failed and not field.failure_output:
             bounded = f'({failed}) ? 0 : ({bounded})'
         self._count_override = (field, n)
         try:

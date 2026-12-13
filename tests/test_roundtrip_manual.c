@@ -2256,6 +2256,55 @@ static int test_manual_truncated_reply_zeroes_outputs(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Outputs a failed call fills                                         */
+/* ------------------------------------------------------------------ */
+
+extern int npt_guest_test_serialize_error_reply(const uint8_t *reply,
+                                                size_t size, char *text,
+                                                size_t text_size);
+
+/* D3D12SerializeRootSignature that fails fills the error blob, and only
+ * then: the reply carries it, failure and all, while the root signature
+ * blob it left unwritten stays out. */
+static int test_manual_failed_call_error_blob(void)
+{
+    static const char message[] = "root parameter 3: bad register space";
+    UINT blob_size = 64, error_size = 64;
+    uint8_t blob[64];
+    char error[64];
+    memset(blob, 0x5a, sizeof(blob));
+    memset(error, 0, sizeof(error));
+    memcpy(error, message, sizeof(message));
+    error_size = sizeof(message);
+
+    struct npt_command_D3D12SerializeRootSignature args;
+    memset(&args, 0, sizeof(args));
+    args.pBlobSize = &blob_size;
+    args.pBlobData = blob;
+    args._cap_pBlobData = sizeof(blob);
+    args.pErrorBlobSize = &error_size;
+    args.pErrorBlobData = error;
+    args._cap_pErrorBlobData = sizeof(error);
+    args._present = 0x3;
+    args.ret = (HRESULT)0x80070057; /* E_INVALIDARG */
+
+    uint8_t reply[512];
+    memset(reply, 0, sizeof(reply));
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    npt_encode_D3D12SerializeRootSignature_reply(&enc, &args);
+    char text[64];
+    int got = npt_guest_test_serialize_error_reply(
+        reply, npt_test_encoder_written(&enc, reply), text, sizeof(text));
+    if (got != (int)sizeof(message) || memcmp(text, message, sizeof(message))) {
+        fprintf(stderr, "FAIL: D3D12SerializeRootSignature failure: the guest "
+                "got %d byte(s) of error text, want the %zu of \"%s\"\n",
+                got, sizeof(message), message);
+        return -1;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* Objects of a call whose reply was cut                               */
 /* ------------------------------------------------------------------ */
 
@@ -2519,6 +2568,8 @@ static const struct manual_test_entry manual_tests[] = {
       test_manual_truncated_reply_zeroes_outputs },
     { "reply cut at its window: the host releases the call's objects",
       test_manual_cut_reply_releases_objects },
+    { "a failed call's reply carries the error blob it filled",
+      test_manual_failed_call_error_blob },
     { "dispatch honours cmd_size", test_manual_dispatch_cmd_size },
     { "dispatch ID3D12Resource::Map",
       test_manual_dispatch_Map },

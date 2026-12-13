@@ -104,6 +104,12 @@ class NptField:
     # npt_guest_host_address_{to,from}_wire, which a 32-bit guest needs to
     # hold it at all.
     host_address: bool = False
+    # An output-only counted parameter the callee fills when the call
+    # fails, and only then (D3D12SerializeRootSignature's error blob).  A
+    # failed call's reply otherwise carries none of a counted output's
+    # elements, since the callee may have left them unwritten; this one
+    # it carries as it does on success.
+    failure_output: bool = False
     # A count parameter that, with an optional start parameter, selects a
     # run of slots in a table the API fixes in size (D3D11's 14 constant
     # buffer slots, D3D12's 32 vertex buffer slots):
@@ -535,6 +541,7 @@ def _parse_field(raw, parent_name=None, index=0):
         condition=raw.get('condition'),
         storage_member=raw.get('storage_member'),
         host_address=bool(raw.get('host_address', False)),
+        failure_output=bool(raw.get('failure_output', False)),
         slot_range=raw.get('slot_range'),
         required_objects=raw.get('required_objects'),
         cpu_descriptor=raw.get('cpu_descriptor'),
@@ -924,6 +931,13 @@ class TypeRegistry:
     def _validate_fields(self):
         """Check for invalid field configurations that would produce broken code."""
         def check_field(field, context):
+            if field.failure_output and not (
+                    field.output and not field.input
+                    and field.indirection == 1 and field.count is not None):
+                raise ValueError(
+                    f"failure_output on '{field.name}' in {context}: only "
+                    f"an output-only counted buffer has elements a failed "
+                    f"call's reply would leave out")
             # COM handle at indirection 1 with output flag is unsupported:
             # there's no caller slot to write back to.
             if (field.is_com_handle and field.indirection == 1

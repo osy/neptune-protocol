@@ -144,7 +144,8 @@
           "output": true,
           "input": false,
           "optional": true,
-          "count": "pErrorBlobSize"
+          "count": "pErrorBlobSize",
+          "failure_output": true
         }
       ]
     },
@@ -190,7 +191,8 @@
           "output": true,
           "input": false,
           "optional": true,
-          "count": "pErrorBlobSize"
+          "count": "pErrorBlobSize",
+          "failure_output": true
         }
       ]
     },

@@ -133,6 +133,11 @@
           "default": false,
           "description": "Only valid on a pointer-sized scalar field (SIZE_T). The value is an address in the host process, such as a D3D12 CPU descriptor handle, which a 32-bit guest cannot hold. The guest codec converts it with the consumer's npt_guest_host_address_to_wire / npt_guest_host_address_from_wire (uint64_t -> uint64_t); the wire carries the host's 64-bit value and the host codec is unchanged."
         },
+        "failure_output": {
+          "type": "boolean",
+          "default": false,
+          "description": "Only valid on an output-only counted buffer of a call that returns an HRESULT. The callee fills it when the call fails, and only then (D3D12SerializeRootSignature's error blob). A failed call's reply carries none of a counted output's elements, since the callee may have left them unwritten; this one it carries as on success, so the caller gets the text that explains the failure."
+        },
         "slot_range": {
           "type": "object",
           "description": "Only valid on a by-value input count parameter of a method or function. The count, with the optional 'start' parameter, selects the run of slots [start, start + count) in a table whose size the API fixes (D3D11's 14 constant-buffer slots, D3D12's 32 vertex-buffer slots). Without 'start' it may also sit on an index that must not exceed 'limit' (a D3D12 root parameter index). The host decoder sets the call fatal when the run leaves the table (summed in 64 bits, so it cannot wrap), unless the count equals 'keep'. The wire is unchanged.",
