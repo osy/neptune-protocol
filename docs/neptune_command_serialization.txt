@@ -61,6 +61,11 @@ guest's kernel driver carries with a fence of its own, so that the guest's
 scheduler can order other work behind what the ring was given.  A host says
 it takes it by a bit of its capset.
 
+A D3D11 fence signal (`NPT_TRANSPORT_EVENT_FENCE11_SIGNAL`) goes the other
+way: carried in such a submission, it raises a D3D11 fence from the CPU when
+the guest's scheduler lets the submission through, so GPU work the stream
+put behind an `ID3D11DeviceContext4::Wait` on that fence runs no earlier.
+
 Top level commands call functions exported directly by the DLLs. Each top level
 function has a user assigned ID which is defined in the overlay JSON. Top level
 functions without a user assigned ID are ignored.

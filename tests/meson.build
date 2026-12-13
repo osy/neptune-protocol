@@ -116,3 +116,15 @@ test_capset_d3d = executable(
 )
 
 test('capset-d3d', test_capset_d3d)
+
+# The layout of the event commands both ends cast directly (transport header).
+test_transport_event = executable(
+  'test_transport_event',
+  'test_transport_event.c',
+  npt_protocol_host,  # npt_protocol_transport.h, npt_protocol_defs.h
+  npt_protocol_directx_types,
+  include_directories: [tests_inc],
+  c_args: test_c_args,
+)
+
+test('transport-event', test_transport_event)
