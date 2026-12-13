@@ -82,6 +82,10 @@ class Gen:
         # Decoders emitted that refuse a field outright (it has no wire
         # form and is required), counted for reply_decode_outputs.
         self._decode_refusals = 0
+        # Guest: the room the caller gave each variable-length output of
+        # the reply being decoded, as (variable, C declaration) by
+        # parameter name (reply_capacity).
+        self._reply_caps: dict = {}
 
     # ------------------------------------------------------------------
     # Presence of the outputs a caller asked for
@@ -197,13 +201,62 @@ class Gen:
                     return_type, '*ret'))
             lines.append('    return false;')
             return '\n'.join(lines)
+        self._reply_caps = {}
         parts = []
         for p in output_params:
             code = self.if_present(p, self.decode_output_param(
                 p, '', canonical=canonical))
             parts.append(self.bool_returns(code))
         parts.append('    return !npt_cs_decoder_get_fatal(dec);')
+        self._reply_caps = {}
         return '\n'.join(parts)
+
+    def reply_caps(self, output_params, canonical: bool = False) -> list:
+        """Guest: the room the caller gave each variable-length output
+        of the call's reply (reply_capacity), as (variable, declaration)
+        pairs in parameter order.  The call takes them before it sends
+        the command, so they are the counts the caller passed, not the
+        ones the reply writes back (an in/out size decodes ahead of its
+        buffer), and passes them to the reply decoder, which writes no
+        more into any buffer."""
+        if self.reply_unserializable(output_params, canonical) is not None:
+            return []
+        self._reply_caps = {}
+        for p in output_params:
+            self.decode_output_param(p, '', canonical=canonical)
+        caps = list(self._reply_caps.values())
+        self._reply_caps = {}
+        return caps
+
+    def reply_capacity(self, field, acc: str) -> str:
+        """Guest: the decoder argument holding how many elements (bytes,
+        for a blob) the caller's buffer for `field` holds -- its count as
+        the caller passed it (the in/out count, the size argument), or 0
+        for a NULL buffer (reply_caps).  A reply carrying more fails the
+        call without writing the buffer.  An output with no count has no
+        room to bound and is refused."""
+        cap = self._reply_caps.get(field.name)
+        if cap is not None:
+            return cap[0]
+        count = self._get_count_expr(field, '')
+        if count is None:
+            raise ValueError(
+                f'{self._context}: output {field.name} has a length only the '
+                f'reply gives, so nothing bounds what the guest writes; give '
+                f'it a count in the registry or mark the method unsupported')
+        var = f'_cap_{field.name}'
+        self._reply_caps[field.name] = (
+            var, f'const uint64_t {var} = {acc} ? (uint64_t)({count}) : 0;')
+        return var
+
+    @staticmethod
+    def _reply_cap_check(var: str, cap: str) -> list:
+        """Guest: fail a reply whose count for an output passes the room
+        the caller gave it (reply_capacity), before anything is written."""
+        return [f'if ({var} > {cap}) {{',
+                f'    npt_cs_decoder_set_fatal(dec); /* more than the caller\'s buffer holds */',
+                f'    return;',
+                f'}}']
 
     def require_reply_serializable(self, output_params,
                                    canonical: bool = False) -> str:
@@ -1466,7 +1519,12 @@ class Gen:
             # Split on '*' for multiplication
             terms = [t.strip() for t in parsed.split('*')]
             deref = field._size_deref
-            optional = field._size_optional
+            # The guest reads a count through a pointer only when it is
+            # there: a caller may pass a buffer with a NULL count
+            # (GetPrivateData(guid, NULL, buf)), which is its error to get
+            # back, not a crash in its process.  The host refuses a NULL
+            # count the registry does not call optional when it decodes it.
+            optional = field._size_optional or not self.is_host
             c_terms = [self._resolve_size_term(t, prefix, deref, optional)
                        for t in terms]
             # The host checks and allocates with this product, so it must
@@ -2226,9 +2284,11 @@ class Gen:
             ]
         # Guest-side reply decode
         if count_expr:
+            cap = self.reply_capacity(field, acc)
             return [
                 f'{{',
                 f'    const uint64_t _count = npt_decode_array_count_unchecked(dec);',
+                *(f'    {l}' for l in self._reply_cap_check('_count', cap)),
                 f'    for (uint64_t _i = 0; _i < _count && {acc}; _i++) {{',
                 f'        npt_object_id _out_id;',
                 f'        npt_decode_uint64_t(dec, &_out_id);',
@@ -2241,9 +2301,12 @@ class Gen:
             f'    *{acc} = npt_object_from_id(_out_id);',
         ], var='_out_id')
 
-    @staticmethod
-    def _decode_contiguous(acc, alloc_temp, var, decode_fn, cast):
-        """Decode a contiguous byte sequence (string, wstring, or blob)."""
+    @classmethod
+    def _decode_contiguous(cls, acc, alloc_temp, var, decode_fn, cast,
+                           cap=None):
+        """Decode a contiguous byte sequence (string, wstring, or blob).
+        On the guest it lands in the caller's buffer, which holds `cap`
+        bytes (reply_capacity)."""
         if alloc_temp:
             return [
                 f'{{',
@@ -2260,25 +2323,29 @@ class Gen:
         return [
             f'{{',
             f'    const uint64_t {var} = npt_decode_array_count_unchecked(dec);',
-            f'    if ({var} && {acc})',
+            *(f'    {l}' for l in cls._reply_cap_check(var, cap)),
+            f'    if ({var})',
             f'        {decode_fn}(dec, {cast}{acc}, {var});',
-            f'    else if ({var})',
-            f'        npt_cs_decoder_read(dec, (({var} + 3) & ~3), NULL, 0);',
             f'}}',
         ]
 
     def _decode_string(self, field, acc, alloc_temp):
+        cap = None if alloc_temp else self.reply_capacity(field, acc)
         if self.reg.is_wstring_type(field):
+            # The wire counts a wide string's bytes, its count WCHARs.
+            if cap is not None:
+                cap = f'{cap} * sizeof(WCHAR)'
             return self._decode_contiguous(acc, alloc_temp,
-                '_wstr_size', 'npt_decode_wchar_array', '(WCHAR *)')
+                '_wstr_size', 'npt_decode_wchar_array', '(WCHAR *)', cap)
         return self._decode_contiguous(acc, alloc_temp,
-            '_str_size', 'npt_decode_char_array', '(char *)')
+            '_str_size', 'npt_decode_char_array', '(char *)', cap)
 
     def _decode_blob(self, field, acc, prefix, alloc_temp):
         count_expr = self._get_count_expr(field, prefix)
         if not alloc_temp or count_expr is None:
+            cap = None if alloc_temp else self.reply_capacity(field, acc)
             return self._decode_contiguous(acc, alloc_temp,
-                '_blob_size', 'npt_decode_blob_array', '(void *)')
+                '_blob_size', 'npt_decode_blob_array', '(void *)', cap)
         cnt = self._register_counted_array(field, count_expr)
         return [
             f'{cnt} = npt_decode_array_count_unchecked(dec);',
@@ -2320,19 +2387,12 @@ class Gen:
                 f'    {acc} = NULL;',
                 f'}}',
             ]
-        else:
-            return [
-                f'{{',
-                f'    const uint64_t _count = npt_decode_array_count_unchecked(dec);',
-                f'    for (uint64_t _i = 0; _i < _count && {acc}; _i++) {{',
-                f'        const uint64_t _slen = npt_decode_array_count_unchecked(dec);',
-                f'        if (_slen && {acc}[_i])',
-                f'            {decode_fn}(dec, {cast}{acc}[_i], _slen);',
-                f'        else if (_slen)',
-                f'            npt_cs_decoder_read(dec, ((_slen + 3) & ~3), NULL, 0);',
-                f'    }}',
-                f'}}',
-            ]
+        # The guest would write each string into a buffer of the caller's
+        # whose size nothing gives: no reply can be bounded.
+        raise ValueError(
+            f'{self._context}: output string array {field.name} has strings '
+            f'of a length only the reply gives, so nothing bounds what the '
+            f'guest writes; mark the method unsupported')
 
     def _decode_pointer(self, field, acc, prefix, alloc_temp,
                         is_param=False):
@@ -2428,26 +2488,25 @@ class Gen:
                 f'}}',
             ]
         else:
+            # Into the caller's buffer: a NULL one has room for nothing.
+            check = [f'    {l}' for l in self._reply_cap_check(
+                '_count', self.reply_capacity(field, acc))]
             if base in PRIMITIVE_NAMES or field.is_enum:
                 return [
                     f'{{',
                     f'    const uint64_t _count = npt_decode_array_count_unchecked(dec);',
-                    f'    if (_count && {acc})',
+                    *check,
+                    f'    if (_count)',
                     f'        npt_decode_{field.type_name}_array(dec, ({field.type_name} *){acc}, _count);',
-                    f'    else if (_count)',
-                    f'        npt_cs_decoder_set_fatal(dec); /* data sent but no buffer */  ',
                     f'}}',
                 ]
             else:
                 return [
                     f'{{',
                     f'    const uint64_t _count = npt_decode_array_count_unchecked(dec);',
-                    f'    if (_count && {acc}) {{',
-                    f'        for (uint32_t _i = 0; _i < (uint32_t)_count; _i++)',
-                    f'            npt_decode_{field.type_name}(dec, ({field.type_name} *)&{acc}[_i]);',
-                    f'    }} else if (_count) {{',
-                    f'        npt_cs_decoder_set_fatal(dec); /* data sent but no buffer */',
-                    f'    }}',
+                    *check,
+                    f'    for (uint64_t _i = 0; _i < _count; _i++)',
+                    f'        npt_decode_{field.type_name}(dec, ({field.type_name} *)&{acc}[_i]);',
                     f'}}',
                 ]
 

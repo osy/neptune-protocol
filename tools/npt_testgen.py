@@ -2302,6 +2302,27 @@ def _gen_guest_encode_command(out, reg, iface, method, fname, is_toplevel, idx):
     out.write(f'}}\n\n')
 
 
+def _elem_size(p, cls):
+    """The size of one element of an output array, as its count counts."""
+    if cls == 'BLOB':
+        return '1'
+    if cls in ('COM_HANDLE_ARRAY', 'STRING_ARRAY'):
+        return 'sizeof(void *)'
+    return f'sizeof({p.type_name})'
+
+
+def _reply_cap_params(reg, output_params):
+    """The outputs whose reply decoder takes a _cap_ argument, the room
+    the caller gave them, in parameter order: every variable-length one
+    the reply carries into a buffer of the caller's.  Mirrors
+    npt_codegen's Gen.reply_caps; the compiler checks the two agree on
+    the count."""
+    return [p for p in output_params
+            if not _is_output_com_handle(p)
+            and classify_field(reg, p) in ('BLOB', 'COUNTED_ARRAY',
+                                           'COM_HANDLE_ARRAY')]
+
+
 def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
     """Generate guest_verify_REPLY_* function that decodes a reply and re-encodes it."""
     params = method.params if hasattr(method, 'params') else []
@@ -2419,6 +2440,10 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
                         cnt_valid = False
                         break
 
+            # The room the decoder is told the buffer has (its _cap_
+            # argument): the elements allocated for it here.
+            cap = f'_cap_{p.name}'
+            out.write(f'    uint64_t {cap} = 0;\n')
             if cnt_valid and cnt != '0':
                 if cls == 'BLOB':
                     alloc_size = cnt
@@ -2428,6 +2453,7 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
                     alloc_size = f'sizeof({p.type_name}) * {cnt}'
                 out.write(f'    if ({cnt} > 0) {{\n')
                 out.write(f'        p_{p.name} = npt_test_alloc({alloc_size});\n')
+                out.write(f'        {cap} = (uint64_t)({cnt});\n')
                 out.write(f'    }} else {{\n')
                 out.write(f'        p_{p.name} = (style == NPT_STYLE_COUNT_ZERO_PTR_NULL) ? NULL : npt_test_alloc(1);\n')
                 out.write(f'    }}\n')
@@ -2457,6 +2483,7 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
                     out.write(f'    }}\n')
                     out.write(f'    if (_alloc_cnt_{p.name} > 0) {{\n')
                     out.write(f'        p_{p.name} = npt_test_alloc({alloc_size});\n')
+                    out.write(f'        {cap} = _alloc_cnt_{p.name};\n')
                     out.write(f'    }} else {{\n')
                     out.write(f'        p_{p.name} = (style == NPT_STYLE_COUNT_ZERO_PTR_NULL) ? NULL : npt_test_alloc(1);\n')
                     out.write(f'    }} }}\n')
@@ -2466,13 +2493,17 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
                     # word carries whether the caller passed the array,
                     # so pass NULL where the host's test did: its count
                     # is 0 and its array NULL in COUNT_ZERO_PTR_NULL.
-                    out.write(f'    if (size > 0 && style != NPT_STYLE_COUNT_ZERO_PTR_NULL)\n')
+                    out.write(f'    if (size > 0 && style != NPT_STYLE_COUNT_ZERO_PTR_NULL) {{\n')
                     out.write(f'        p_{p.name} = npt_test_alloc(size);\n')
+                    out.write(f'        {cap} = size / {_elem_size(p, cls)};\n')
+                    out.write(f'    }}\n')
                 else:
                     # Count param comes before (already re-set) →
                     # allocate from wire size (generous).
-                    out.write(f'    if (size > 0)\n')
+                    out.write(f'    if (size > 0) {{\n')
                     out.write(f'        p_{p.name} = npt_test_alloc(size);\n')
+                    out.write(f'        {cap} = size / {_elem_size(p, cls)};\n')
+                    out.write(f'    }}\n')
 
     if _has_ret:
         ret_t = reg.types.get(ret_type)
@@ -2525,6 +2556,8 @@ def _gen_guest_verify_reply(out, reg, iface, method, fname, is_toplevel, idx):
         decode_args += ', &ret_val'
     if canonical:
         decode_args += ', _refs, _ref_cap'
+    for p in _reply_cap_params(reg, output_params):
+        decode_args += f', _cap_{p.name}'
     # A well-formed reply decodes whole: the decoder's verdict counts.
     out.write(f'    const bool whole = npt_decode_{fname}_reply({decode_args});\n\n')
 

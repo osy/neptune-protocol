@@ -194,7 +194,13 @@ means the two ends disagree over a reply's size.
 
 The sender fails a call the same way when its reply is not the call's, or is
 malformed: a decode that stops early, or one that leaves the decoder fatal (an
-array count that is not the one the call fixes, a read past the window).  A
+array count that is not the one the call fixes, a read past the window, or a
+count past the room the caller gave the output).  That room is the output's
+count as the caller passed it -- an in/out count or a size argument, taken
+before the command is sent, since the reply may write an in/out count back
+ahead of its buffer -- and 0 for a NULL buffer; the sender checks a count
+against it before writing anything, so no reply writes past a caller's
+buffer.  A
 failed call returns an error -- an HRESULT that was not already one becomes
 `DXGI_ERROR_DRIVER_INTERNAL_ERROR`, any other return value is zero -- and
 hands the caller no part of the reply: each in/out parameter is restored to

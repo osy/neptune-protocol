@@ -440,6 +440,10 @@ ${_release}
 /* Whether the caller's outputs are whole: false when the reply is not
  * this call's, was cut at its window, or is malformed (the decoder went
  * fatal, see npt_cs_decoder_get_fatal). */
+% if GEN.reply_caps(output_params, canonical=_canonical):
+/* Each _cap_ argument is the room the caller gave that output
+ * (Gen.reply_caps); a reply carrying more is malformed. */
+% endif
 static inline bool
 npt_decode_${fname}_reply(struct npt_cs_decoder *dec\
 % for p in output_params:
@@ -455,6 +459,10 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}${method.return_ty
 ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}struct npt_wire_object_ref *_refs,
 ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}size_t _ref_cap\
 % endif
+% for _cap, _ in GEN.reply_caps(output_params, canonical=_canonical):
+,
+${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}uint64_t ${_cap}\
+% endfor
 )
 {
 % if _canonical:
@@ -620,9 +628,18 @@ ${' ' * (len('npt_call_') + len(fname) + 1)}size_t _ref_cap\
     if _canonical:
         reply_args.append('_refs')
         reply_args.append('_ref_cap')
+    _caps = GEN.reply_caps(output_params, canonical=_canonical)
+    reply_args += [c for c, _ in _caps]
     _snapshot = GEN.call_inout_snapshot(all_params)
     _failed = GEN.call_failed(all_params, method.return_type, canonical=_canonical)
 %>\
+% if _caps:
+    /* The room the caller gave each output, before the reply rewrites a
+     * count (Gen.reply_caps). */
+% for _, _decl in _caps:
+    ${_decl}
+% endfor
+% endif
 % if _snapshot:
 ${_snapshot}
 % endif
@@ -994,6 +1011,10 @@ ${_release}
 /* Whether the caller's outputs are whole: false when the reply is not
  * this call's, was cut at its window, or is malformed (the decoder went
  * fatal, see npt_cs_decoder_get_fatal). */
+% if GEN.reply_caps(output_params):
+/* Each _cap_ argument is the room the caller gave that output
+ * (Gen.reply_caps); a reply carrying more is malformed. */
+% endif
 static inline bool
 npt_decode_${fname}_reply(struct npt_cs_decoder *dec\
 % for p in output_params:
@@ -1004,6 +1025,10 @@ ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}${GEN.c_type(p)} $
 ,
 ${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}${func.return_type} *ret\
 % endif
+% for _cap, _ in GEN.reply_caps(output_params):
+,
+${' ' * (len('npt_decode_') + len(fname) + len('_reply') + 1)}uint64_t ${_cap}\
+% endfor
 )
 {
     struct npt_reply_header _reply;
@@ -1141,9 +1166,18 @@ ${GEN.call_unserializable(all_params, func.return_type)}
     reply_args = [p.name for p in output_params]
     if _has_ret:
         reply_args.append('&_ret')
+    _caps = GEN.reply_caps(output_params)
+    reply_args += [c for c, _ in _caps]
     _snapshot = GEN.call_inout_snapshot(all_params)
     _failed = GEN.call_failed(all_params, func.return_type)
 %>\
+% if _caps:
+    /* The room the caller gave each output, before the reply rewrites a
+     * count (Gen.reply_caps). */
+% for _, _decl in _caps:
+    ${_decl}
+% endfor
+% endif
 % if _snapshot:
 ${_snapshot}
 % endif

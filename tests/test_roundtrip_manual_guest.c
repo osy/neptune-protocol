@@ -542,9 +542,10 @@ npt_guest_test_footprints_reply(const uint8_t *reply, size_t size, bool all,
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT layouts[FOOTPRINT_SUBRESOURCES];
     UINT64 row_sizes[FOOTPRINT_SUBRESOURCES];
     struct npt_cs_decoder dec = npt_test_decoder_init(reply, size);
+    const uint64_t cap = all ? FOOTPRINT_SUBRESOURCES : 0;
     npt_decode_ID3D12Device_GetCopyableFootprints_reply(
         &dec, all ? layouts : NULL, all ? rows : NULL,
-        all ? row_sizes : NULL, total);
+        all ? row_sizes : NULL, total, cap, cap, cap);
     const int result = dec.fatal ? -1 : 0;
     npt_test_cleanup(&dec);
     return result;
@@ -598,7 +599,7 @@ npt_guest_test_dxgi_private_data_reply(const uint8_t *reply, size_t size)
     HRESULT hr = (HRESULT)0x80004005;
     struct npt_cs_decoder dec = npt_test_decoder_init(reply, size);
     bool whole = npt_decode_IDXGIObject_GetPrivateData_reply(&dec, &data_size,
-                                                             NULL, &hr);
+                                                             NULL, &hr, 0);
     const bool fatal = dec.fatal;
     npt_test_cleanup(&dec);
     return whole && !fatal && hr == 0 ? data_size : ~0u;
@@ -866,6 +867,176 @@ static int test_guest_failed_call_keeps_inout(void)
     return 0;
 }
 
+/* How many bytes of `buf`, from `from` to `size`, no longer hold the
+ * 0xAB the test filled it with. */
+static size_t
+canary_damage(const uint8_t *buf, size_t from, size_t size)
+{
+    size_t n = 0;
+    for (size_t b = from; b < size; b++)
+        n += buf[b] != 0xAB;
+    return n;
+}
+
+/* GetPrivateData(guid, NULL, buf): the room the reply may fill reads 0,
+ * not *NULL, and the caller's process does not crash.  (The host refuses
+ * the NULL required count when it decodes it; the reply here stands in
+ * for any failed answer.) */
+static int test_guest_private_data_null_count(void)
+{
+    uint8_t reply[64];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    put_reply_header(&enc, NPT_CMD_TYPE(255, NPT_IFACE_ID_ID3D12Object,
+                                        NPT_METHOD_ID3D12Object_GetPrivateData),
+                     (HRESULT)0x80070057 /* E_INVALIDARG */);
+    const GUID guid = {0};
+    uint8_t out[8];
+    memset(out, 0xAB, sizeof(out));
+    npt_test_reply_data = reply;
+    npt_test_reply_size = npt_test_encoder_written(&enc, reply);
+    HRESULT hr = npt_call_ID3D12Object_GetPrivateData(NULL, 0xDEAD, &guid,
+                                                      NULL, out);
+    npt_test_reply_data = NULL;
+    npt_test_reply_size = 0;
+    if (hr >= 0 || canary_damage(out, 0, sizeof(out))) {
+        fprintf(stderr, "FAIL: GetPrivateData with a NULL count: hr 0x%08x, "
+                "%zu byte(s) of the buffer written\n", (unsigned)hr,
+                canary_damage(out, 0, sizeof(out)));
+        return -1;
+    }
+    return 0;
+}
+
+/* A reply that carries more of an output than the caller's buffer holds
+ * fails the call, and nothing is written past the buffer:
+ * ID3D11Device::CheckCounter's units answered with 40 bytes to a caller
+ * that gave 4, in a reply that still fits the window the caller's
+ * 64-byte name left room for.  The bytes after the 4 stay as they were,
+ * the call fails, and the caller gets back its lengths. */
+static int test_guest_reply_past_caller_buffer_fails_call(void)
+{
+    uint8_t reply[256];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    put_reply_header(&enc, NPT_CMD_TYPE(255, NPT_IFACE_ID_ID3D11Device,
+                                        NPT_METHOD_ID3D11Device_CheckCounter),
+                     0);
+    const char name[4] = "abc";
+    char units[40];
+    memset(units, 'U', sizeof(units));
+    const char description[4] = "def";
+    const UINT name_len = sizeof(name), units_len = sizeof(units),
+               description_len = sizeof(description);
+    npt_encode_array_count(&enc, sizeof(name));
+    npt_encode_blob_array(&enc, name, sizeof(name));
+    (void)npt_encode_simple_pointer(&enc, &name_len);
+    npt_encode_UINT(&enc, &name_len);
+    npt_encode_array_count(&enc, sizeof(units));
+    npt_encode_blob_array(&enc, units, sizeof(units));
+    (void)npt_encode_simple_pointer(&enc, &units_len);
+    npt_encode_UINT(&enc, &units_len);
+    npt_encode_array_count(&enc, sizeof(description));
+    npt_encode_blob_array(&enc, description, sizeof(description));
+    (void)npt_encode_simple_pointer(&enc, &description_len);
+    npt_encode_UINT(&enc, &description_len);
+
+    D3D11_COUNTER_DESC desc;
+    memset(&desc, 0, sizeof(desc));
+    CHAR got_name[64], got_units[64], got_description[4];
+    UINT got_name_len = sizeof(got_name), got_units_len = 4,
+         got_description_len = sizeof(got_description);
+    memset(got_name, 0xAB, sizeof(got_name));
+    memset(got_units, 0xAB, sizeof(got_units));
+    memset(got_description, 0xAB, sizeof(got_description));
+    const size_t window = npt_sizeof_ID3D11Device_CheckCounter_reply(
+        &desc, NULL, NULL, got_name, &got_name_len, got_units, &got_units_len,
+        got_description, &got_description_len);
+    const size_t written = npt_test_encoder_written(&enc, reply);
+    if (written > window) {
+        fprintf(stderr, "FAIL: CheckCounter test reply of %zu bytes does not "
+                "fit the %zu-byte window\n", written, window);
+        return -1;
+    }
+    npt_test_reply_data = reply;
+    npt_test_reply_size = written;
+    HRESULT hr = npt_call_ID3D11Device_CheckCounter(
+        NULL, 0xDEAD, &desc, NULL, NULL, got_name, &got_name_len, got_units,
+        &got_units_len, got_description, &got_description_len);
+    npt_test_reply_data = NULL;
+    npt_test_reply_size = 0;
+
+    const size_t damage = canary_damage((const uint8_t *)got_units, 4,
+                                        sizeof(got_units));
+    if (hr != (HRESULT)0x887A0020 /* DXGI_ERROR_DRIVER_INTERNAL_ERROR */ ||
+        damage || got_units_len != 4 || got_name_len != sizeof(got_name) ||
+        got_units[0] || got_name[0]) {
+        fprintf(stderr, "FAIL: CheckCounter answered with 40 bytes of units "
+                "for 4: hr 0x%08x (want DXGI_ERROR_DRIVER_INTERNAL_ERROR), "
+                "%zu byte(s) past the buffer written, units length %u (want "
+                "4), name length %u, units[0] 0x%02x, name[0] 0x%02x\n",
+                (unsigned)hr, damage, got_units_len, got_name_len,
+                (uint8_t)got_units[0], (uint8_t)got_name[0]);
+        return -1;
+    }
+    return 0;
+}
+
+/* The bound is the count the caller passed, not the one the reply writes
+ * back first: D3D12SerializeRootSignature answering *pBlobSize as 32
+ * ahead of 32 bytes of blob, to a caller that gave 4 (its 64-byte error
+ * buffer leaves the room in the window). */
+static int test_guest_reply_rewritten_count_bounded(void)
+{
+    uint8_t reply[256];
+    struct npt_cs_encoder enc = npt_test_encoder_init(reply, sizeof(reply));
+    put_reply_header(&enc, NPT_CMD_TYPE_TOPLEVEL(3, 3), 0);
+    uint8_t blob[32];
+    memset(blob, 0x5C, sizeof(blob));
+    const UINT blob_size = sizeof(blob), error_size = 0;
+    (void)npt_encode_simple_pointer(&enc, &blob_size);
+    npt_encode_UINT(&enc, &blob_size);
+    npt_encode_array_count(&enc, sizeof(blob));
+    npt_encode_blob_array(&enc, blob, sizeof(blob));
+    (void)npt_encode_simple_pointer(&enc, &error_size);
+    npt_encode_UINT(&enc, &error_size);
+    npt_encode_array_count(&enc, 0);
+
+    D3D12_ROOT_SIGNATURE_DESC desc;
+    memset(&desc, 0, sizeof(desc));
+    uint8_t got_blob[64];
+    char got_error[64];
+    UINT got_blob_size = 4, got_error_size = sizeof(got_error);
+    memset(got_blob, 0xAB, sizeof(got_blob));
+    memset(got_error, 0xAB, sizeof(got_error));
+    const size_t window = npt_sizeof_D3D12SerializeRootSignature_reply(
+        &desc, D3D_ROOT_SIGNATURE_VERSION_1, &got_blob_size, got_blob,
+        &got_error_size, got_error);
+    const size_t written = npt_test_encoder_written(&enc, reply);
+    if (written > window) {
+        fprintf(stderr, "FAIL: D3D12SerializeRootSignature test reply of %zu "
+                "bytes does not fit the %zu-byte window\n", written, window);
+        return -1;
+    }
+    npt_test_reply_data = reply;
+    npt_test_reply_size = written;
+    HRESULT hr = npt_call_D3D12SerializeRootSignature(
+        NULL, &desc, D3D_ROOT_SIGNATURE_VERSION_1, &got_blob_size, got_blob,
+        &got_error_size, got_error);
+    npt_test_reply_data = NULL;
+    npt_test_reply_size = 0;
+
+    const size_t damage = canary_damage(got_blob, 4, sizeof(got_blob));
+    if (hr != (HRESULT)0x887A0020 /* DXGI_ERROR_DRIVER_INTERNAL_ERROR */ ||
+        damage || got_blob_size != 4 || got_blob[0]) {
+        fprintf(stderr, "FAIL: D3D12SerializeRootSignature answered with 32 "
+                "bytes of blob for 4: hr 0x%08x (want "
+                "DXGI_ERROR_DRIVER_INTERNAL_ERROR), %zu byte(s) past the "
+                "buffer written, blob size %u (want 4), blob[0] 0x%02x\n",
+                (unsigned)hr, damage, got_blob_size, got_blob[0]);
+        return -1;
+    }
+    return 0;
+}
+
 /* A call whose reply has no wire form for one of its outputs cannot
  * succeed, so it fails with E_NOTIMPL without going to the host, its
  * object NULL: D3D12CreateRootSignatureDeserializer, whose deserializer
@@ -923,7 +1094,8 @@ npt_guest_test_serialize_error_reply(const uint8_t *reply, size_t size,
     memset(text, 0, text_size);
     struct npt_cs_decoder dec = npt_test_decoder_init(reply, size);
     bool whole = npt_decode_D3D12SerializeRootSignature_reply(
-        &dec, &blob_size, blob, &error_size, text, &hr);
+        &dec, &blob_size, blob, &error_size, text, &hr, blob_size,
+        error_size);
     npt_test_cleanup(&dec);
     if (!whole || hr >= 0)
         return -1;
@@ -1092,10 +1264,16 @@ static const struct guest_manual_test_entry guest_manual_tests[] = {
       test_guest_mid_decode_failure_returns_error },
     { "guest failed call leaves in/out counts as passed",
       test_guest_failed_call_keeps_inout },
+    { "guest GetPrivateData with a buffer and a NULL count",
+      test_guest_private_data_null_count },
     { "guest call on a cut reply drops the object ids it minted",
       test_guest_cut_reply_drops_object_ids },
     { "guest call fails, unsent, when no reply can carry an output",
       test_guest_unserializable_reply_fails_call },
+    { "guest call fails on a reply past the caller's buffer",
+      test_guest_reply_past_caller_buffer_fails_call },
+    { "guest bounds an output by the count passed, not the one returned",
+      test_guest_reply_rewritten_count_bounded },
 };
 
 #define GUEST_MANUAL_TEST_COUNT \
