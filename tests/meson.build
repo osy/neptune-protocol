@@ -42,7 +42,7 @@ npt_testgen = custom_target(
     py, '@INPUT0@',
     '--outdir', meson.current_build_dir(),
     '--json', meson.current_source_dir() / '..' / npt_json,
-    '--overlay', meson.current_source_dir() / '..' / npt_overlay,
+    npt_overlay_args,
   ],
   depend_files: [
     npt_json_files,

@@ -11,7 +11,9 @@ command serialization and dispatch.
 
 Usage:
     python3 npt_protocol.py --outdir <dir> --side host|guest \
-        --json npt_registry.json --overlay npt_registry_overlay.json
+        --json npt_registry.json \
+        --overlay npt_registry_overlay_generated.json \
+        --overlay npt_registry_overlay_manual.json
 """
 
 import argparse

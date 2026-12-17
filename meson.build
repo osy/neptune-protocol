@@ -37,7 +37,15 @@ endif
 py = import('python').find_installation('python3', modules: ['mako'])
 
 npt_json = get_option('json')
-npt_overlay = get_option('overlay')
+
+# The overlays, merged over the registry in this order: the one
+# tools/convert_midl.py infers from the IDL's text, then the hand-written
+# one, which so has the last word.  See "What goes where" in README.md.
+npt_overlays = get_option('overlay')
+npt_overlay_args = []
+foreach overlay : npt_overlays
+  npt_overlay_args += ['--overlay', meson.current_source_dir() / overlay]
+endforeach
 
 npt_script_files = files(
   'tools/npt_protocol.py',
@@ -49,7 +57,7 @@ npt_script_files = files(
 
 npt_json_files = files(
   npt_json,
-  npt_overlay,
+  npt_overlays,
   'npt_interface_ids.json',
 )
 
@@ -87,7 +95,7 @@ npt_codec_files += files('transport/npt_protocol_transport.h')
 command_headers = run_command(
   py, files('tools/list_families.py'),
   '--json', meson.current_source_dir() / npt_json,
-  '--overlay', meson.current_source_dir() / npt_overlay,
+  npt_overlay_args,
   check: true,
 ).stdout().strip().split('\n')
 
@@ -171,7 +179,7 @@ npt_protocol_directx_types = custom_target(
   command: [
     py, '@INPUT0@',
     '--json', meson.current_source_dir() / npt_json,
-    '--overlay', meson.current_source_dir() / npt_overlay,
+    npt_overlay_args,
     '--output', meson.current_build_dir() / 'npt_protocol_directx_types.h',
   ],
   depend_files: [
@@ -190,7 +198,7 @@ npt_protocol_host = custom_target(
     '--outdir', meson.current_build_dir(),
     '--side', 'host',
     '--json', meson.current_source_dir() / npt_json,
-    '--overlay', meson.current_source_dir() / npt_overlay,
+    npt_overlay_args,
   ],
   depend_files: [
     npt_script_files,
@@ -210,7 +218,7 @@ npt_protocol_guest = custom_target(
     '--outdir', meson.current_build_dir(),
     '--side', 'guest',
     '--json', meson.current_source_dir() / npt_json,
-    '--overlay', meson.current_source_dir() / npt_overlay,
+    npt_overlay_args,
   ],
   depend_files: [
     npt_script_files,
@@ -231,7 +239,7 @@ npt_protocol_client = custom_target(
     '--side', 'guest',
     '--client-only',
     '--json', meson.current_source_dir() / npt_json,
-    '--overlay', meson.current_source_dir() / npt_overlay,
+    npt_overlay_args,
   ],
   depend_files: [
     npt_script_files,

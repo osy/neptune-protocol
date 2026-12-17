@@ -7,7 +7,8 @@ graphics stack).
 
 The repository ships:
 
-- a JSON registry derived from the DirectX MIDL files (`npt_registry.json`),
+- a JSON registry generated from the DirectX MIDL files
+  (`npt_registry.json`) and two overlay files that add to it,
 - a small set of Python generators that turn the registry into C headers
   for both ends of the wire (`tools/`),
 - Mako templates that drive the generators (`templates/`),
@@ -22,8 +23,9 @@ representation, etc. — is documented in
 
 | Path | Purpose |
 | --- | --- |
-| `npt_registry.json` | Generated registry: every type, struct, enum, interface, and method extracted from the DirectX MIDL files. |
-| `npt_registry_overlay.json` | Hand-written augmentations applied on top of the registry: typedef base types, top-level function group/id assignments, parameter directionality fixes, `skip_default` opt-outs, etc. |
+| `npt_registry.json` | Generated. Every type, struct, enum, interface, and method in the DirectX MIDL files. |
+| `npt_registry_overlay_generated.json` | Generated. Extra information guessed from names and comments in the MIDL files. |
+| `npt_registry_overlay_manual.json` | Hand-written. Everything the generators need that the MIDL files do not provide. |
 | `npt_registry_schema.json` | JSON Schema (draft-07) describing the registry + overlay format. |
 | `npt_interface_ids.json` | Authoritative GUID ↔ 16-bit interface-id pinning file. Once allocated, an id is **never** reused (protobuf field-number policy). |
 | `tools/` | Python generators (see below). |
@@ -41,7 +43,7 @@ also be invoked directly.
 
 | Script | Role |
 | --- | --- |
-| `convert_midl.py` | Parses MIDL `.idl` files (via the [`midl_classic`](https://pypi.org/project/midl-classic/) package) and emits `npt_registry.json`. Run only when refreshing against a new DirectX SDK. |
+| `convert_midl.py` | Parses MIDL `.idl` files (via the [`midl_classic`](https://pypi.org/project/midl-classic/) package) and emits `npt_registry.json` and `npt_registry_overlay_generated.json`. Run only when refreshing against a new DirectX SDK or after changing the script. |
 | `npt_protocol.py` | Main code generator. Emits host-side (decoder + dispatch), guest-side (encoder), and client-side (per-family COM client + IID→ctor table) C headers and sources from the registry + overlay. |
 | `gen_headers.py` | Emits `npt_protocol_directx_types.h`, a Microsoft-layout-compatible C header containing all enums, structs, unions, typedefs, and forward declarations referenced by the protocol. |
 | `npt_testgen.py` | Emits the roundtrip test sources consumed by `tests/`. |
@@ -63,14 +65,14 @@ ninja -C builddir
 meson test -C builddir
 ```
 
-The default Meson configuration generates code from `npt_registry.json`
-and `npt_registry_overlay.json` in the source tree. Both paths can be
-overridden:
+By default Meson reads `npt_registry.json` and the two overlay files from
+the source tree. The paths can be overridden; `overlay` is a
+comma-separated list, applied in the order given:
 
 ```sh
 meson setup builddir \
     -Djson=path/to/registry.json \
-    -Doverlay=path/to/overlay.json
+    -Doverlay=path/to/generated.json,path/to/manual.json
 ```
 
 The build emits four custom-target groups into the build directory:
@@ -88,11 +90,14 @@ The build emits four custom-target groups into the build directory:
 
 ## Refreshing the registry from MIDL
 
-`npt_registry.json` is checked in but to regenerate it from Windows SDKs:
+`npt_registry.json` and `npt_registry_overlay_generated.json` are checked
+in. To regenerate them from a Windows SDK:
 
 ```sh
 pip install midl-classic
-./tools/convert_midl.py -o npt_registry.json \
+./tools/convert_midl.py \
+    -o npt_registry.json \
+    -g npt_registry_overlay_generated.json \
     dxgiformat.idl \
     dxgicommon.idl \
     dxgitype.idl \
@@ -113,15 +118,34 @@ pip install midl-classic
 ```
 
 All MIDL files must live in the same directory; pass them in dependency
-order (base types first). The conversion is idempotent — running it
-against the same inputs produces the same output.
+order (base types first).
+
+The script prints what changed compared to the files it replaced. **Review
+that output before committing.** The generated overlay is built from
+naming patterns in the SDK, and a new SDK can break a pattern without
+causing an error.
+
+## Where to make a change
+
+The generators read `npt_registry.json`, then apply the generated overlay,
+then the manual overlay. A later file overrides an earlier one.
+
+| If you want to... | Then... |
+| --- | --- |
+| add something the MIDL files do not describe (wire ids, `skip_default`, `unsupported`, host-side checks) | add it to `npt_registry_overlay_manual.json` |
+| fix a wrong entry in a generated file | override it in `npt_registry_overlay_manual.json` |
+| pick up something the MIDL parser already reports (an attribute, an annotation) | change `convert_midl.py` so it is written to `npt_registry.json` |
+| derive something from a naming pattern or a comment in the MIDL files | add a rule to `TextRules` in `convert_midl.py` so it is written to `npt_registry_overlay_generated.json` |
+
+Never edit the two generated files by hand; the next regeneration
+overwrites them.
 
 ## Overlays
 
 Overlays are JSON documents that share the registry schema and are merged
-on top of `npt_registry.json` at every generator invocation. They carry
-information that cannot be expressed in MIDL and is too small to justify
-a fork of the SDK headers, for example:
+on top of `npt_registry.json` at every generator invocation. The manual
+overlay carries information that cannot be expressed in MIDL, for
+example:
 
 - typedef base types (`{"name": "DWORD", "primitive": "uint32_t"}`),
 - group/id assignments for top-level entry points like
@@ -143,17 +167,14 @@ a fork of the SDK headers, for example:
   answer on the wrapper.
 - per-parameter fixes (handle classification, input/output direction,
   array counts),
-- `range_checks: true` on an interface whose host decoder is to enforce
-  the ranges the IDL declares on its methods' parameters (the registry's
-  `range`, from `_In_range_`): the D3D11 device context's binding runs,
-  whose slot tables the IDL already sizes. A `slot_range` on a parameter
-  is for what the IDL does not say: a table it gives no range for (the
-  D3D12 command list's), a range it has wrong, or a `keep` sentinel,
+- `range_checks: true` on an interface, so that the host rejects a call
+  whose parameters fall outside the ranges the MIDL declares for them
+  (`_In_range_`); `slot_range` on a parameter sets such a limit by hand
+  where the MIDL has none or has it wrong,
 - `manual_codec: true` on a struct whose wire form no field annotation
   can express: its codec is hand-written in `codecs/`.
 
-Multiple overlays can be passed; they are applied in order, and arrays of
-typed objects are merged by `name` (or by `index` for positional
+Arrays of typed objects are merged by `name` (or by `index` for positional
 overrides). See `docs/neptune_command_serialization.txt` for the full
 merge rules.
 

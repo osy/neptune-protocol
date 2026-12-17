@@ -1,0 +1,696 @@
+{
+  "version": 2,
+  "source_files": ["dxgiformat.idl", "dxgicommon.idl", "dxgitype.idl", "dxgi.idl", "dxgi1_2.idl", "dxgi1_3.idl", "dxgi1_4.idl", "dxgi1_5.idl", "dxgi1_6.idl", "d3dcommon.idl", "d3d11.idl", "d3d11_1.idl", "d3d11_2.idl", "d3d11_3.idl", "d3d11_4.idl", "d3d11on12.idl", "d3d12.idl"],
+  "types": [
+    {
+      "name": "IDXGIDevice2",
+      "methods": [
+        {
+          "name": "EnqueueSetEvent",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "IDXGIFactory2",
+      "methods": [
+        {
+          "name": "RegisterStereoStatusEvent",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        },
+        {
+          "name": "RegisterOcclusionStatusEvent",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "IDXGIAdapter3",
+      "methods": [
+        {
+          "name": "RegisterHardwareContentProtectionTeardownStatusEvent",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        },
+        {
+          "name": "RegisterVideoMemoryBudgetChangeNotificationEvent",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "IDXGIFactory7",
+      "methods": [
+        {
+          "name": "RegisterAdaptersChangedEvent",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D3D11_SHADER_RESOURCE_VIEW_DESC",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE3D"},
+              {"name": "TextureCube", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURECUBE"},
+              {"name": "TextureCubeArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURECUBEARRAY"},
+              {"name": "BufferEx", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_BUFFEREX"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_RENDER_TARGET_VIEW_DESC",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE3D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_DEPTH_STENCIL_VIEW_DESC",
+      "fields": [
+        {
+          "index": 3,
+          "type": {
+            "fields": [
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_UNORDERED_ACCESS_VIEW_DESC",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE3D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_OMAC",
+      "fields": [
+        {"name": "Omac", "count": 16}
+      ]
+    },
+    {
+      "name": "D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_VDOV_DIMENSION_TEXTURE2D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_VPIV_DIMENSION_TEXTURE2D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC",
+      "fields": [
+        {
+          "index": 1,
+          "type": {
+            "fields": [
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_VPOV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_VPOV_DIMENSION_TEXTURE2DARRAY"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_SHADER_RESOURCE_VIEW_DESC1",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE3D"},
+              {"name": "TextureCube", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURECUBE"},
+              {"name": "TextureCubeArray", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_TEXTURECUBEARRAY"},
+              {"name": "BufferEx", "condition": "self.ViewDimension == D3D11_SRV_DIMENSION_BUFFEREX"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_RENDER_TARGET_VIEW_DESC1",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE3D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D11_UNORDERED_ACCESS_VIEW_DESC1",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE3D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ID3D11DeviceContext3",
+      "methods": [
+        {
+          "name": "Flush1",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ID3D11Fence",
+      "methods": [
+        {
+          "name": "SetEventOnCompletion",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ID3D11Device4",
+      "methods": [
+        {
+          "name": "RegisterDeviceRemovedEvent",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D3D12_RESOURCE_BARRIER",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Transition", "condition": "self.Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION"},
+              {"name": "Aliasing", "condition": "self.Type == D3D12_RESOURCE_BARRIER_TYPE_ALIASING"},
+              {"name": "UAV", "condition": "self.Type == D3D12_RESOURCE_BARRIER_TYPE_UAV"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_TEXTURE_COPY_LOCATION",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "PlacedFootprint", "condition": "self.Type == D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT"},
+              {"name": "SubresourceIndex", "condition": "self.Type == D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_SHADER_RESOURCE_VIEW_DESC",
+      "fields": [
+        {
+          "index": 3,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE3D"},
+              {"name": "TextureCube", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURECUBE"},
+              {"name": "TextureCubeArray", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_TEXTURECUBEARRAY"},
+              {"name": "RaytracingAccelerationStructure", "condition": "self.ViewDimension == D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_UNORDERED_ACCESS_VIEW_DESC",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2DMSARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE3D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_RENDER_TARGET_VIEW_DESC",
+      "fields": [
+        {
+          "index": 2,
+          "type": {
+            "fields": [
+              {"name": "Buffer", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_BUFFER"},
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY"},
+              {"name": "Texture3D", "condition": "self.ViewDimension == D3D12_RTV_DIMENSION_TEXTURE3D"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_DEPTH_STENCIL_VIEW_DESC",
+      "fields": [
+        {
+          "index": 3,
+          "type": {
+            "fields": [
+              {"name": "Texture1D", "condition": "self.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE1D"},
+              {"name": "Texture1DArray", "condition": "self.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE1DARRAY"},
+              {"name": "Texture2D", "condition": "self.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2D"},
+              {"name": "Texture2DArray", "condition": "self.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2DARRAY"},
+              {"name": "Texture2DMS", "condition": "self.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2DMS"},
+              {"name": "Texture2DMSArray", "condition": "self.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ID3D12Fence",
+      "methods": [
+        {
+          "name": "SetEventOnCompletion",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ID3D12Device1",
+      "methods": [
+        {
+          "name": "SetEventOnMultipleFenceCompletion",
+          "params": [
+            {"name": "hEvent", "handle": "event"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "D3D12_STATE_SUBOBJECT",
+      "fields": [
+        {
+          "index": 1,
+          "name": null,
+          "indirection": 0,
+          "const": false,
+          "storage_member": "pDesc",
+          "type": {
+            "primitive": "union",
+            "fields": [
+              {"name": "pDesc", "type": "void", "indirection": 1, "const": true, "condition": false},
+              {"name": "pStateObjectConfig", "type": "D3D12_STATE_OBJECT_CONFIG", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_STATE_OBJECT_CONFIG"},
+              {"name": "pGlobalRootSignature", "type": "D3D12_GLOBAL_ROOT_SIGNATURE", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE"},
+              {"name": "pLocalRootSignature", "type": "D3D12_LOCAL_ROOT_SIGNATURE", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_LOCAL_ROOT_SIGNATURE"},
+              {"name": "pNodeMask", "type": "D3D12_NODE_MASK", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_NODE_MASK"},
+              {"name": "pDxilLibrary", "type": "D3D12_DXIL_LIBRARY_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY"},
+              {"name": "pExistingCollection", "type": "D3D12_EXISTING_COLLECTION_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_EXISTING_COLLECTION"},
+              {"name": "pSubobjectToExportsAssociation", "type": "D3D12_SUBOBJECT_TO_EXPORTS_ASSOCIATION", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_SUBOBJECT_TO_EXPORTS_ASSOCIATION"},
+              {"name": "pDxilSubobjectToExportsAssociation", "type": "D3D12_DXIL_SUBOBJECT_TO_EXPORTS_ASSOCIATION", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_DXIL_SUBOBJECT_TO_EXPORTS_ASSOCIATION"},
+              {"name": "pRaytracingShaderConfig", "type": "D3D12_RAYTRACING_SHADER_CONFIG", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_SHADER_CONFIG"},
+              {"name": "pRaytracingPipelineConfig", "type": "D3D12_RAYTRACING_PIPELINE_CONFIG", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG"},
+              {"name": "pHitGroup", "type": "D3D12_HIT_GROUP_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_HIT_GROUP"},
+              {"name": "pRaytracingPipelineConfig1", "type": "D3D12_RAYTRACING_PIPELINE_CONFIG1", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG1"},
+              {"name": "pWorkGraph", "type": "D3D12_WORK_GRAPH_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_WORK_GRAPH"},
+              {"name": "pStreamOutput", "type": "D3D12_STREAM_OUTPUT_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT"},
+              {"name": "pBlend", "type": "D3D12_BLEND_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_BLEND"},
+              {"name": "pSampleMask", "type": "UINT", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_SAMPLE_MASK"},
+              {"name": "pRasterizer", "type": "D3D12_RASTERIZER_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_RASTERIZER"},
+              {"name": "pDepthStencil", "type": "D3D12_DEPTH_STENCIL_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL"},
+              {"name": "pInputLayout", "type": "D3D12_INPUT_LAYOUT_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT"},
+              {"name": "pIbStripCutValue", "type": "D3D12_INDEX_BUFFER_STRIP_CUT_VALUE", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE"},
+              {"name": "pPrimitiveTopology", "type": "D3D12_PRIMITIVE_TOPOLOGY_TYPE", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY"},
+              {"name": "pRenderTargetFormats", "type": "D3D12_RT_FORMAT_ARRAY", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS"},
+              {"name": "pDepthStencilFormat", "type": "DXGI_FORMAT", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT"},
+              {"name": "pSampleDesc", "type": "DXGI_SAMPLE_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_SAMPLE_DESC"},
+              {"name": "pFlags", "type": "D3D12_PIPELINE_STATE_FLAGS", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_FLAGS"},
+              {"name": "pDepthStencil1", "type": "D3D12_DEPTH_STENCIL_DESC1", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1"},
+              {"name": "pViewInstancing", "type": "D3D12_VIEW_INSTANCING_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING"},
+              {"name": "pGenericProgram", "type": "D3D12_GENERIC_PROGRAM_DESC", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_GENERIC_PROGRAM"},
+              {"name": "pDepthStencil2", "type": "D3D12_DEPTH_STENCIL_DESC2", "indirection": 1, "const": true, "condition": "self.Type == D3D12_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_NODE",
+      "fields": [
+        {
+          "index": 1,
+          "type": {
+            "fields": [
+              {"name": "Shader", "condition": "self.NodeType == D3D12_NODE_TYPE_SHADER"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_SET_PROGRAM_DESC",
+      "fields": [
+        {
+          "index": 1,
+          "type": {
+            "fields": [
+              {"name": "GenericPipeline", "condition": "self.Type == D3D12_PROGRAM_TYPE_GENERIC_PIPELINE"},
+              {"name": "RaytracingPipeline", "condition": "self.Type == D3D12_PROGRAM_TYPE_RAYTRACING_PIPELINE"},
+              {"name": "WorkGraph", "condition": "self.Type == D3D12_PROGRAM_TYPE_WORK_GRAPH"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3D12_DISPATCH_GRAPH_DESC",
+      "fields": [
+        {
+          "index": 1,
+          "type": {
+            "fields": [
+              {"name": "NodeCPUInput", "condition": "self.Mode == D3D12_DISPATCH_MODE_NODE_CPU_INPUT"},
+              {"name": "NodeGPUInput", "condition": "self.Mode == D3D12_DISPATCH_MODE_NODE_GPU_INPUT"},
+              {"name": "MultiNodeCPUInput", "condition": "self.Mode == D3D12_DISPATCH_MODE_MULTI_NODE_CPU_INPUT"},
+              {"name": "MultiNodeGPUInput", "condition": "self.Mode == D3D12_DISPATCH_MODE_MULTI_NODE_GPU_INPUT"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "CreateDXGIFactory",
+      "primitive": "function",
+      "source": "dxgi.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "riid", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppFactory", "type": "void", "indirection": 2, "handle": "com", "output": true, "input": false}
+      ]
+    },
+    {
+      "name": "CreateDXGIFactory1",
+      "primitive": "function",
+      "source": "dxgi.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "riid", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppFactory", "type": "void", "indirection": 2, "handle": "com", "output": true, "input": false}
+      ]
+    },
+    {
+      "name": "CreateDXGIFactory2",
+      "primitive": "function",
+      "source": "dxgi1_3.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "Flags", "type": "UINT"},
+        {"name": "riid", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppFactory", "type": "void", "indirection": 2, "handle": "com", "output": true, "input": false}
+      ]
+    },
+    {
+      "name": "DXGIGetDebugInterface1",
+      "primitive": "function",
+      "source": "dxgi1_3.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "Flags", "type": "UINT"},
+        {"name": "riid", "type": "IID", "indirection": 1, "const": true},
+        {"name": "pDebug", "type": "void", "indirection": 2, "handle": "com", "output": true, "input": false}
+      ]
+    },
+    {"name": "DXGIDeclareAdapterRemovalSupport", "primitive": "function", "source": "dxgi1_6.idl", "return": "HRESULT"},
+    {"name": "DXGIDisableVBlankVirtualization", "primitive": "function", "source": "dxgi1_6.idl", "return": "HRESULT"},
+    {
+      "name": "D3D11CreateDevice",
+      "primitive": "function",
+      "source": "d3d11.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pAdapter", "type": "IDXGIAdapter", "indirection": 1, "handle": "com", "optional": true},
+        {"name": "DriverType", "type": "D3D_DRIVER_TYPE"},
+        {"name": "Software", "type": "HMODULE", "handle": "win32"},
+        {"name": "Flags", "type": "UINT"},
+        {"name": "pFeatureLevels", "type": "D3D_FEATURE_LEVEL", "indirection": 1, "const": true, "optional": true, "count": "FeatureLevels"},
+        {"name": "FeatureLevels", "type": "UINT"},
+        {"name": "SDKVersion", "type": "UINT"},
+        {"name": "ppDevice", "type": "ID3D11Device", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true},
+        {"name": "pFeatureLevel", "type": "D3D_FEATURE_LEVEL", "indirection": 1, "output": true, "input": false, "optional": true},
+        {"name": "ppImmediateContext", "type": "ID3D11DeviceContext", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true}
+      ]
+    },
+    {
+      "name": "D3D11CreateDeviceAndSwapChain",
+      "primitive": "function",
+      "source": "d3d11.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pAdapter", "type": "IDXGIAdapter", "indirection": 1, "handle": "com", "optional": true},
+        {"name": "DriverType", "type": "D3D_DRIVER_TYPE"},
+        {"name": "Software", "type": "HMODULE", "handle": "win32"},
+        {"name": "Flags", "type": "UINT"},
+        {"name": "pFeatureLevels", "type": "D3D_FEATURE_LEVEL", "indirection": 1, "const": true, "optional": true, "count": "FeatureLevels"},
+        {"name": "FeatureLevels", "type": "UINT"},
+        {"name": "SDKVersion", "type": "UINT"},
+        {"name": "pSwapChainDesc", "type": "DXGI_SWAP_CHAIN_DESC", "indirection": 1, "const": true, "optional": true},
+        {"name": "ppSwapChain", "type": "IDXGISwapChain", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true},
+        {"name": "ppDevice", "type": "ID3D11Device", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true},
+        {"name": "pFeatureLevel", "type": "D3D_FEATURE_LEVEL", "indirection": 1, "output": true, "input": false, "optional": true},
+        {"name": "ppImmediateContext", "type": "ID3D11DeviceContext", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true}
+      ]
+    },
+    {
+      "name": "D3D11On12CreateDevice",
+      "primitive": "function",
+      "source": "d3d11on12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pDevice", "type": "IUnknown", "indirection": 1, "handle": "com"},
+        {"name": "Flags", "type": "UINT"},
+        {"name": "pFeatureLevels", "type": "D3D_FEATURE_LEVEL", "indirection": 1, "const": true, "optional": true, "count": "FeatureLevels"},
+        {"name": "FeatureLevels", "type": "UINT"},
+        {"name": "ppCommandQueues", "type": "IUnknown", "indirection": 2, "const": true, "handle": "com", "optional": true, "count": "NumQueues"},
+        {"name": "NumQueues", "type": "UINT"},
+        {"name": "NodeMask", "type": "UINT"},
+        {"name": "ppDevice", "type": "ID3D11Device", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true},
+        {"name": "ppImmediateContext", "type": "ID3D11DeviceContext", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true},
+        {"name": "pChosenFeatureLevel", "type": "D3D_FEATURE_LEVEL", "indirection": 1, "output": true, "input": false, "optional": true}
+      ]
+    },
+    {
+      "name": "D3D12SerializeRootSignature",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pRootSignature", "type": "D3D12_ROOT_SIGNATURE_DESC", "indirection": 1, "const": true},
+        {"name": "Version", "type": "D3D_ROOT_SIGNATURE_VERSION"},
+        {"name": "ppBlob", "type": "ID3DBlob", "indirection": 2, "handle": "com", "output": true, "input": false},
+        {"name": "ppErrorBlob", "type": "ID3DBlob", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true}
+      ]
+    },
+    {
+      "name": "D3D12CreateRootSignatureDeserializer",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pSrcData", "type": "VOID", "indirection": 1, "const": true, "count": "SrcDataSizeInBytes"},
+        {"name": "SrcDataSizeInBytes", "type": "SIZE_T"},
+        {"name": "pRootSignatureDeserializerInterface", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppRootSignatureDeserializer", "type": "void", "indirection": 2, "output": true, "input": false}
+      ]
+    },
+    {
+      "name": "D3D12SerializeVersionedRootSignature",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pRootSignature", "type": "D3D12_VERSIONED_ROOT_SIGNATURE_DESC", "indirection": 1, "const": true},
+        {"name": "ppBlob", "type": "ID3DBlob", "indirection": 2, "handle": "com", "output": true, "input": false},
+        {"name": "ppErrorBlob", "type": "ID3DBlob", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true}
+      ]
+    },
+    {
+      "name": "D3D12CreateVersionedRootSignatureDeserializer",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pSrcData", "type": "VOID", "indirection": 1, "const": true, "count": "SrcDataSizeInBytes"},
+        {"name": "SrcDataSizeInBytes", "type": "SIZE_T"},
+        {"name": "pRootSignatureDeserializerInterface", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppRootSignatureDeserializer", "type": "void", "indirection": 2, "output": true, "input": false}
+      ]
+    },
+    {
+      "name": "D3D12CreateDevice",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "pAdapter", "type": "IUnknown", "indirection": 1, "handle": "com", "optional": true},
+        {"name": "MinimumFeatureLevel", "type": "D3D_FEATURE_LEVEL"},
+        {"name": "riid", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppDevice", "type": "void", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true}
+      ]
+    },
+    {
+      "name": "D3D12GetDebugInterface",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "riid", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppvDebug", "type": "void", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true}
+      ]
+    },
+    {
+      "name": "D3D12EnableExperimentalFeatures",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "NumFeatures", "type": "UINT"},
+        {"name": "pIIDs", "type": "IID", "indirection": 1, "const": true},
+        {"name": "pConfigurationStructs", "type": "void", "indirection": 1, "optional": true, "count": "NumFeatures"},
+        {"name": "pConfigurationStructSizes", "type": "UINT", "indirection": 1, "optional": true, "count": "NumFeatures"}
+      ]
+    },
+    {
+      "name": "D3D12GetInterface",
+      "primitive": "function",
+      "source": "d3d12.idl",
+      "return": "HRESULT",
+      "params": [
+        {"name": "rclsid", "type": "CLSID", "indirection": 1, "const": true},
+        {"name": "riid", "type": "IID", "indirection": 1, "const": true},
+        {"name": "ppvDebug", "type": "void", "indirection": 2, "handle": "com", "output": true, "input": false, "optional": true}
+      ]
+    }
+  ]
+}

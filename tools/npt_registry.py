@@ -473,6 +473,16 @@ def merge_overlay(base, overlay):
         raise ValueError(
             f"Version mismatch: base={base.get('version')} "
             f"overlay={overlay.get('version')}")
+    # An entry with a `primitive` declares a new type.  An entry without
+    # one modifies an existing type, so that type must already be declared
+    # by the base or by an overlay merged earlier.  Otherwise the name is
+    # misspelled, or an overlay is missing or merged in the wrong order.
+    declared = {t.get('name') for t in base.get('types', [])}
+    for t in overlay.get('types', []):
+        if 'primitive' not in t and t.get('name') not in declared:
+            raise ValueError(
+                f"overlay modifies '{t.get('name')}', which is not "
+                f"declared by the registry or by an earlier overlay")
     _merge_typed_array(base.setdefault('types', []), overlay.get('types', []))
 
 

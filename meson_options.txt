@@ -7,7 +7,8 @@ option(
 
 option(
   'overlay',
-  type: 'string',
-  value: 'npt_registry_overlay.json',
-  description: 'Path to the Neptune protocol overlay JSON file',
+  type: 'array',
+  value: ['npt_registry_overlay_generated.json',
+          'npt_registry_overlay_manual.json'],
+  description: 'Paths to the Neptune protocol overlay JSON files, in the order they are applied (generated, then manual)',
 )

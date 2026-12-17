@@ -111,6 +111,14 @@ def merge_overlay(base, overlay):
     if base.get('version') != overlay.get('version'):
         raise ValueError(f"Version mismatch: base={base.get('version')} "
                          f"overlay={overlay.get('version')}")
+    # Same check as npt_registry.merge_overlay: an entry without a
+    # `primitive` must modify a type that is already declared.
+    declared = {t.get('name') for t in base.get('types', [])}
+    for t in overlay.get('types', []):
+        if 'primitive' not in t and t.get('name') not in declared:
+            raise ValueError(
+                f"overlay modifies '{t.get('name')}', which is not "
+                f"declared by the registry or by an earlier overlay")
     _merge_typed_array(base.setdefault('types', []), overlay.get('types', []))
 
 

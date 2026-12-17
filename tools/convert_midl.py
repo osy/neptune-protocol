@@ -1,10 +1,30 @@
 #!/usr/bin/env python3
-"""Convert MIDL IDL files to npt_registry.json using midl_classic.
+"""Convert MIDL IDL files to npt_registry.json and
+npt_registry_overlay_generated.json using midl_classic.
 
 Usage:
-    python convert_midl.py file1.idl file2.idl ... [-o output.json]
+    python convert_midl.py file1.idl file2.idl ... \\
+        [-o npt_registry.json] [-g npt_registry_overlay_generated.json]
 
 The IDL files should be listed in dependency order (base types first).
+
+OUTPUTS.  This script writes two files; never edit them by hand.
+
+  npt_registry.json
+      What the MIDL parser reports directly: types, fields, methods,
+      attributes, parsed SAL annotations.  Nothing in this file may depend
+      on how a name is spelled, on a comment, or on text the parser leaves
+      unparsed (cpp_quote, #define).
+
+  npt_registry_overlay_generated.json
+      What is guessed from the text of the MIDL: name spellings, comments,
+      cpp_quote and #define lines.  All such guesses are made by the
+      TextRules class below.
+
+A guess that was right for one SDK can be wrong for the next without
+causing any error.  So when this script overwrites an existing generated
+overlay, it prints every entry that was added, changed or removed, and
+the user must review that list before committing the file.
 """
 
 import argparse
@@ -16,9 +36,16 @@ import sys
 from midl_classic import *
 
 # ---------------------------------------------------------------------------
+# What the registry knows of the types these IDLs use and do not declare.
+# The three tables below are the whole of it: fixed facts about Windows'
+# base types (their declarations are in IDLs outside the input), not
+# inferences from how a name is spelt.  They are the one place the
+# registry path looks at a name; anything that reads more into a name
+# than that is a text rule (TextRules) and goes to the generated overlay.
+# ---------------------------------------------------------------------------
+
 # Implicit pointer/const typedefs: (base_type, is_const)
 # These are decomposed into their base type with proper indirection/const.
-# ---------------------------------------------------------------------------
 
 IMPLICIT_POINTER_TYPES = {
     "REFGUID":  ("GUID",  True),
@@ -115,6 +142,11 @@ class MidlConverter:
         self.known_interfaces: set[str] = set(BASE_INTERFACES)
         self.types: list[dict] = []
         self.source_files: list[str] = []
+        # What only the text of the IDL gives; see TextRules.  None of it
+        # reaches the registry.
+        self.functions: list[dict] = []
+        self.defines: dict[str, int] = {}
+        self.enum_comments: dict[str, dict[str, str]] = {}
 
     # -- Type resolution ---------------------------------------------------
 
@@ -706,12 +738,47 @@ class MidlConverter:
             elif isinstance(elem, ForwardDecl) and elem.kind == "interface":
                 self.known_interfaces.add(elem.name)
 
+    # A trailing // comment
+    _COMMENT_RE = re.compile(r'//(.*)$')
+    # The content of a #define of a name to an integer literal
+    _DEFINE_INT_RE = re.compile(r'^([A-Za-z_]\w*)\s+(0[xX][0-9a-fA-F]+|\d+)\s*$')
+
+    def read_text(self, filepath: str, midl):
+        """Record what the text rules read and the parser does not keep:
+        #define NAME <integer>, and the comment that trails an enum
+        member."""
+        with open(filepath, "r", encoding="utf-8-sig") as f:
+            lines = f.read().split("\n")
+
+        def enums(elements):
+            for elem in elements:
+                if isinstance(elem, EnumDef):
+                    yield elem
+                elif isinstance(elem, InterfaceDef):
+                    yield from enums(t.typedef for t in elem.typedefs)
+
+        for elem in midl.elements:
+            if (isinstance(elem, PreprocessorDirective)
+                    and elem.directive == "define"):
+                m = self._DEFINE_INT_RE.match(elem.content.strip())
+                if m:
+                    self.defines[m.group(1)] = int(m.group(2), 0)
+        for enum in enums(midl.elements):
+            for member in enum.members:
+                if not 0 < member.line <= len(lines):
+                    continue
+                m = self._COMMENT_RE.search(lines[member.line - 1])
+                if m:
+                    self.enum_comments.setdefault(
+                        enum.name, {})[member.name] = m.group(1).strip()
+
     def process_file(self, filepath: str, midl=None):
         """Convert a single IDL file, parsing it unless already parsed."""
         if midl is None:
             midl = parse_file(filepath)
         source = os.path.basename(filepath)
         self.source_files.append(source)
+        self.read_text(filepath, midl)
 
         for elem in midl.elements:
             if isinstance(elem, Constant):
@@ -743,19 +810,261 @@ class MidlConverter:
             elif isinstance(elem, FuncPointerTypedef):
                 pass  # Skip
 
-        # Process cpp_quote function declarations
-        functions = self.parse_cpp_quote_functions(midl.elements, source)
-        self.types.extend(functions)
+        # cpp_quote function declarations are text the parser does not
+        # parse: they go to the generated overlay, not the registry
+        self.functions.extend(
+            self.parse_cpp_quote_functions(midl.elements, source))
 
-    def to_json(self) -> dict:
-        """Build the final JSON output."""
+    def to_json(self, version: int) -> dict:
+        """Build the registry: what the MIDL states schematically."""
         # Clean all output dicts
         cleaned_types = [clean_dict(t) for t in self.types]
         return {
-            "version": 1,
+            "version": version,
             "source_files": self.source_files,
             "types": cleaned_types,
         }
+
+    def to_generated_overlay(self, version: int) -> dict:
+        """Build the generated overlay: what the text rules infer."""
+        rules = TextRules(self)
+        self.discriminators = rules.discriminators()
+        return {
+            "version": version,
+            "source_files": self.source_files,
+            "types": rules.run(),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Text rules: the generated overlay
+# ---------------------------------------------------------------------------
+
+class TextRules:
+    """Builds the generated overlay by guessing from the text of the IDL.
+
+    A guess can silently become wrong with a new SDK, so every rule here,
+    and any rule added later, must follow these constraints:
+
+      - Compare whole names only (after removing case and underscores).
+        No prefix, suffix or closest-match comparison.
+      - All or nothing: if any part of a struct, union or method does not
+        match, emit nothing for it.
+      - Only add information.  Never contradict the registry.
+
+    The rules:
+
+      functions     A cpp_quote block declares `RET WINAPI Name(params);`.
+      define_counts A fixed array's dimension is an identifier that a
+                    `#define NAME <integer>` gives a value.
+      union_arms    A struct holds an anonymous union and an enum-typed
+                    member, and every arm of the union has the name of one
+                    member of that enum (case and underscores aside, the
+                    enum's own name as prefix removed): each arm is
+                    serialized when the member equals it.
+      void_payload  A struct is an enum-typed member and a `const void *`,
+                    and every comment trailing one of the enum's members
+                    is the name of a type: the pointer is a union over one
+                    pointer per named type, chosen by the member.
+      event_handles A by-value HANDLE parameter named hEvent is an event
+                    handle.
+    """
+
+    def __init__(self, converter: MidlConverter):
+        self.functions = converter.functions
+        self.defines = converter.defines
+        self.enum_comments = converter.enum_comments
+        self.types = converter.types
+        enums = {t["name"]: [m["name"] for m in t["fields"]]
+                 for t in self.types if t.get("primitive") == "enum"}
+        aliases = {t["name"]: t["primitive"] for t in self.types
+                   if "fields" not in t and "methods" not in t
+                   and "value" not in t and t.get("name")}
+        # {type name: (enum it is or is a typedef of, that enum's members)}
+        self.enums: dict[str, tuple[str, list[str]]] = {}
+        for name in list(enums) + list(aliases):
+            target, seen = name, set()
+            while target in aliases and target not in seen:
+                seen.add(target)
+                target = aliases[target]
+            if target in enums:
+                self.enums[name] = (target, enums[target])
+        # Every name the IDL uses as a type: one it declares, or one it
+        # takes from elsewhere for a member or a parameter (UINT).
+        self.type_names = {t["name"] for t in self.types if t.get("name")}
+
+        def used(owner):
+            for field in owner.get("fields", []) + owner.get("params", []):
+                if isinstance(field.get("type"), str):
+                    self.type_names.add(field["type"])
+                elif isinstance(field.get("type"), dict):
+                    used(field["type"])
+        for t in self.types:
+            used(t)
+            for method in t.get("methods", []):
+                used(method)
+        self.entries: dict[str, dict] = {}
+
+    def discriminators(self) -> dict[str, list[str]]:
+        """{enum: [struct.member]} for every enum-typed member of a struct
+        that also holds an anonymous union or a void pointer.  The value
+        of such a member may select which union arm is serialized, so a
+        new value of the enum needs a matching arm."""
+        found: dict[str, list[str]] = {}
+        for t in self.types:
+            if t.get("primitive") != "struct":
+                continue
+            if not any(isinstance(f.get("type"), dict)
+                       or (f.get("type") in ("void", "VOID")
+                           and f.get("indirection"))
+                       for f in t["fields"]):
+                continue
+            for disc in self._enum_members_of(t):
+                found.setdefault(self.enums[disc["type"]][0], []).append(
+                    f'{t["name"]}.{disc["name"]}')
+        return found
+
+    def run(self) -> list[dict]:
+        for t in self.types:
+            if t.get("primitive") == "struct":
+                self.define_counts(t)
+                self.union_arms(t)
+                self.void_payload(t)
+            elif t.get("primitive") == "interface":
+                self.event_handles(t)
+        return (list(self.entries.values())
+                + [clean_dict(f) for f in self.functions])
+
+    # -- Entry building ----------------------------------------------------
+
+    def _type(self, name: str) -> dict:
+        return self.entries.setdefault(name, {"name": name})
+
+    def _named(self, array: list, name: str) -> dict:
+        for item in array:
+            if item.get("name") == name:
+                return item
+        array.append({"name": name})
+        return array[-1]
+
+    # -- Rules -------------------------------------------------------------
+
+    def define_counts(self, t: dict):
+        for field in t["fields"]:
+            count = field.get("count")
+            if isinstance(count, str) and count in self.defines:
+                fields = self._type(t["name"]).setdefault("fields", [])
+                self._named(fields, field["name"])["count"] = \
+                    self.defines[count]
+
+    @staticmethod
+    def _spelling(name: str) -> str:
+        """A name with case and underscores set aside."""
+        return name.replace("_", "").upper()
+
+    def _enum_suffixes(self, enum: str) -> dict[str, list[str]]:
+        """{spelling: [members]} of an enum's members, each without the
+        enum's own name in front (D3D12_SRV_DIMENSION_TEXTURE2D of
+        D3D12_SRV_DIMENSION is TEXTURE2D).  A member not named after the
+        type has no suffix and matches nothing: `enum` is the name the
+        struct uses, so of D3D_SRV_DIMENSION's members only the
+        D3D11_SRV_DIMENSION_ ones match through that typedef."""
+        suffixes: dict[str, list[str]] = {}
+        prefix = enum + "_"
+        for member in self.enums[enum][1]:
+            if member.startswith(prefix) and len(member) > len(prefix):
+                suffixes.setdefault(
+                    self._spelling(member[len(prefix):]), []).append(member)
+        return suffixes
+
+    def _enum_members_of(self, t: dict) -> list[dict]:
+        """The by-value enum-typed members of a struct."""
+        return [f for f in t["fields"]
+                if isinstance(f.get("type"), str) and f["type"] in self.enums
+                and f.get("name") and not f.get("indirection")
+                and "count" not in f]
+
+    def union_arms(self, t: dict):
+        for index, field in enumerate(t["fields"]):
+            inline = field.get("type")
+            if not (isinstance(inline, dict)
+                    and inline.get("primitive") == "union"):
+                continue
+            arms = inline.get("fields", [])
+            if not arms or not all(arm.get("name") for arm in arms):
+                continue
+            # The discriminators under which every arm is exactly one
+            # member, no two arms the same one.
+            found = []
+            for disc in self._enum_members_of(t):
+                suffixes = self._enum_suffixes(disc["type"])
+                members = [suffixes.get(self._spelling(arm["name"]), [])
+                           for arm in arms]
+                if (all(len(m) == 1 for m in members)
+                        and len({m[0] for m in members}) == len(arms)):
+                    found.append((disc["name"], [m[0] for m in members]))
+            if len(found) != 1:
+                continue
+            disc, members = found[0]
+            fields = self._type(t["name"]).setdefault("fields", [])
+            fields.append({"index": index, "type": {"fields": [
+                {"name": arm["name"], "condition": f"self.{disc} == {member}"}
+                for arm, member in zip(arms, members)]}})
+
+    def void_payload(self, t: dict):
+        fields = t["fields"]
+        if len(fields) != 2:
+            return
+        discs = self._enum_members_of(t)
+        voids = [f for f in fields
+                 if f.get("type") in ("void", "VOID")
+                 and f.get("indirection") == 1 and f.get("const")
+                 and f.get("name") and "count" not in f]
+        if len(discs) != 1 or len(voids) != 1:
+            return
+        disc, payload = discs[0], voids[0]
+        enum = disc["type"]
+        declared, members = self.enums[enum]
+        comments = self.enum_comments.get(declared, {})
+        prefix = enum + "_"
+        arms = []
+        for member in members:
+            named = comments.get(member)
+            if named is None:
+                continue
+            # Every comment must be the name of a type and nothing more,
+            # and every commented member be named after the enum, or none
+            # of it is trusted.  (A member with no comment has no payload.)
+            if named not in self.type_names or not member.startswith(prefix):
+                return
+            arm = "p" + "".join(word.capitalize() for word in
+                                member[len(prefix):].split("_"))
+            arms.append({"name": arm, "type": named, "indirection": 1,
+                         "const": True,
+                         "condition": f"self.{disc['name']} == {member}"})
+        if not arms or len({a["name"] for a in arms}) != len(arms):
+            return
+        # The union lies over the pointer the vendor headers declare,
+        # which stays as an arm no value selects.
+        storage = {"name": payload["name"], "type": payload["type"],
+                   "indirection": 1, "const": True, "condition": False}
+        self._type(t["name"]).setdefault("fields", []).append({
+            "index": fields.index(payload), "name": None,
+            "indirection": 0, "const": False,
+            "storage_member": payload["name"],
+            "type": {"primitive": "union", "fields": [storage] + arms}})
+
+    def event_handles(self, t: dict):
+        for method in t.get("methods", []):
+            for param in method.get("params", []):
+                if (param.get("type") == "HANDLE"
+                        and not param.get("indirection")
+                        and not param.get("output")
+                        and param.get("name") == "hEvent"):
+                    methods = self._type(t["name"]).setdefault("methods", [])
+                    params = self._named(methods, method["name"]).setdefault(
+                        "params", [])
+                    self._named(params, param["name"])["handle"] = "event"
 
 
 # ---------------------------------------------------------------------------
@@ -790,12 +1099,146 @@ def clean_dict(d: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+
+def format_overlay(value, indent: int = 0) -> str:
+    """JSON with an object or array of plain values on one line, so that
+    one inferred item is one line to read and to diff."""
+    pad = "  " * indent
+
+    def plain(v):
+        return not isinstance(v, (dict, list))
+
+    if isinstance(value, dict):
+        if all(plain(v) for v in value.values()):
+            return json.dumps(value)
+        items = [f'{pad}  {json.dumps(k)}: {format_overlay(v, indent + 1)}'
+                 for k, v in value.items()]
+        return "{\n" + ",\n".join(items) + f"\n{pad}}}"
+    if isinstance(value, list):
+        if all(plain(v) for v in value):
+            return json.dumps(value)
+        items = [f'{pad}  {format_overlay(v, indent + 1)}' for v in value]
+        return "[\n" + ",\n".join(items) + f"\n{pad}]"
+    return json.dumps(value)
+
+
+def load_existing(path: str) -> dict | None:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
+def overlay_items(doc: dict) -> dict[str, object]:
+    """{path: value} of every value under a document's types, the path
+    spelled with names (TYPE.methods[NAME].params[NAME].handle)."""
+    items: dict[str, object] = {}
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, sub in value.items():
+                if key != "name":  # already in the path
+                    walk(sub, f"{path}.{key}")
+        elif isinstance(value, list):
+            for position, sub in enumerate(value):
+                key = position
+                if isinstance(sub, dict):
+                    key = sub.get("name") or sub.get("index", position)
+                walk(sub, f"{path}[{key}]")
+        else:
+            items[path] = value
+
+    for t in doc.get("types", []):
+        walk({k: v for k, v in t.items() if k != "name"}, t.get("name") or "?")
+    return items
+
+
+def report_overlay(path: str, old: dict | None, new: dict):
+    """Print every entry of the new generated overlay that was added,
+    changed or removed compared to the file it replaces, and ask the user
+    to review them."""
+    after = overlay_items(new)
+    if old is None:
+        print(f"{path}: created with {len(after)} entries.  Review them "
+              f"against the IDL.", file=sys.stderr)
+        return
+    before = overlay_items(old)
+    added = [k for k in after if k not in before]
+    changed = [k for k in after if k in before and before[k] != after[k]]
+    removed = [k for k in before if k not in after]
+    if not (added or changed or removed):
+        print(f"{path}: unchanged ({len(after)} entries).",
+              file=sys.stderr)
+        return
+    print(f"\n{path}: {len(added)} new, {len(changed)} changed, "
+          f"{len(removed)} removed entries", file=sys.stderr)
+    for k in added:
+        print(f"  new      {k} = {json.dumps(after[k])}", file=sys.stderr)
+    for k in changed:
+        print(f"  changed  {k}: {json.dumps(before[k])} -> "
+              f"{json.dumps(after[k])}", file=sys.stderr)
+    for k in removed:
+        print(f"  removed  {k} (was {json.dumps(before[k])})",
+              file=sys.stderr)
+    print(
+        "\nREVIEW EACH ENTRY ABOVE AGAINST THE IDL BEFORE COMMITTING THIS "
+        "FILE.\nThe entries are guessed from names and comments in the "
+        "IDL and may be\nwrong for this SDK.  Do not edit the file by "
+        "hand; see \"Where to make a\nchange\" in README.md.",
+        file=sys.stderr)
+
+
+def report_discriminators(old: dict | None, new: dict,
+                          discriminators: dict[str, list[str]]) -> bool:
+    """Print the new values of every enum in `discriminators`.  A new
+    value does not change the generated overlay, so report_overlay says
+    nothing about it, but it has no union arm unless one was added."""
+    if old is None:
+        return False
+
+    def members(doc):
+        return {t["name"]: [m["name"] for m in t.get("fields", [])]
+                for t in doc.get("types", []) if t.get("primitive") == "enum"}
+    before, after = members(old), members(new)
+    gained = {enum: [m for m in after.get(enum, [])
+                     if m not in before.get(enum, [])]
+              for enum in discriminators if enum in before}
+    gained = {enum: new for enum, new in gained.items() if new}
+    for enum, new in gained.items():
+        print(f"\n{enum} has new values: {', '.join(new)}\n  It may "
+              f"select a union arm in {', '.join(discriminators[enum])}."
+              f"\n  Check that each new value has an arm.",
+              file=sys.stderr)
+    return bool(gained)
+
+
+def report_registry(path: str, old: dict | None, new: dict):
+    """Name the types a regenerated registry adds, changes or drops."""
+    if old is None:
+        return
+    before = {t.get("name"): t for t in old.get("types", [])}
+    after = {t.get("name"): t for t in new.get("types", [])}
+    for label, names in (
+            ("new", [n for n in after if n not in before]),
+            ("changed", [n for n in after
+                         if n in before and before[n] != after[n]]),
+            ("removed", [n for n in before if n not in after])):
+        if names:
+            print(f"{path}: {len(names)} {label} types: "
+                  f"{', '.join(str(n) for n in names)}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Convert MIDL IDL files to npt_types.json",
+        description="Convert MIDL IDL files to npt_registry.json and "
+                    "npt_registry_overlay_generated.json",
     )
     parser.add_argument(
         "files",
@@ -804,10 +1247,34 @@ def main():
     )
     parser.add_argument(
         "-o", "--output",
-        default="npt_protocol.json",
-        help="Output JSON file (default: npt_protocol.json)",
+        default="npt_registry.json",
+        help="Registry to write: what the MIDL states schematically "
+             "(default: npt_registry.json)",
+    )
+    parser.add_argument(
+        "-g", "--generated-overlay",
+        help="Overlay to write: what is inferred from the MIDL's text "
+             "(default: npt_registry_overlay_generated.json beside the "
+             "registry)",
+    )
+    parser.add_argument(
+        "--version", type=int,
+        help="Registry (wire) version to write into both files (default: "
+             "the version of the registry being overwritten)",
     )
     args = parser.parse_args()
+    overlay_path = args.generated_overlay or os.path.join(
+        os.path.dirname(args.output), "npt_registry_overlay_generated.json")
+
+    # The version is the wire version, which a conversion does not change.
+    old_registry = load_existing(args.output)
+    old_overlay = load_existing(overlay_path)
+    version = args.version
+    if version is None:
+        if old_registry is None:
+            parser.error(f"{args.output} does not exist to take the "
+                         f"registry version from: pass --version")
+        version = old_registry["version"]
 
     converter = MidlConverter()
 
@@ -818,16 +1285,23 @@ def main():
         print(f"Processing {filepath}...", file=sys.stderr)
         converter.process_file(filepath, midl)
 
-    output = converter.to_json()
+    registry = converter.to_json(version)
+    overlay = converter.to_generated_overlay(version)
 
     with open(args.output, "w") as f:
-        json.dump(output, f, indent=2)
+        json.dump(registry, f, indent=2)
+        f.write("\n")
+    with open(overlay_path, "w") as f:
+        f.write(format_overlay(overlay))
         f.write("\n")
 
     print(
-        f"Wrote {len(output['types'])} types to {args.output}",
+        f"Wrote {len(registry['types'])} types to {args.output}",
         file=sys.stderr,
     )
+    report_registry(args.output, old_registry, registry)
+    report_discriminators(old_registry, registry, converter.discriminators)
+    report_overlay(overlay_path, old_overlay, overlay)
 
 
 if __name__ == "__main__":

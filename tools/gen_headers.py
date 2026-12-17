@@ -13,7 +13,8 @@ Microsoft's DirectX SDK headers.
 
 Usage:
     python3 gen_headers.py --json npt_registry.json \
-        --overlay npt_registry_overlay.json \
+        --overlay npt_registry_overlay_generated.json \
+        --overlay npt_registry_overlay_manual.json \
         --output npt_protocol_directx.h
 """
 
