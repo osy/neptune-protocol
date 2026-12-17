@@ -16,7 +16,7 @@ from npt_registry import (
     TypeRegistry, NptField, NptMethod,
     Category, PRIMITIVE_WIRE_SIZES, PRIMITIVE_NAMES,
     STRING_TYPES, WSTRING_TYPES,
-    parse_count_expr, presence_params,
+    parse_count_expr, presence_params, bind_range_bound,
 )
 
 
@@ -534,10 +534,52 @@ class Gen:
                       f'{ind}    npt_cs_decoder_set_fatal(dec);',
                       f'{ind}    return;',
                       f'{ind}}}']
-        if not lines:
-            return ''
-        return '\n'.join([f'{ind}/* A binding run must stay inside the slot'
-                          f' table the API fixes. */'] + lines)
+        if lines:
+            lines.insert(0, f'{ind}/* A binding run must stay inside the slot'
+                            f' table the API fixes. */')
+        return '\n'.join(lines + self._range_checks_after(params, param,
+                                                          prefix, ind))
+
+    @staticmethod
+    def _range_checks_after(params, param, prefix: str, ind: str) -> list:
+        """Reject a parameter outside the range the IDL declares for it
+        (NptField.range), where the host enforces that
+        (npt_registry.enforced_ranges), emitted like a slot-range check:
+        right after `param`, the last parameter the check reads.
+
+        The parameter and the siblings its bounds name are widened to 64
+        bits and compared signed (npt_range_excludes).  A bound such as
+        SLOT_COUNT - StartSlot then goes negative past the table's end
+        instead of wrapping, so it refuses exactly the runs a slot_range
+        of that table would: NumBuffers > SLOT_COUNT - StartSlot is
+        StartSlot + NumBuffers > SLOT_COUNT."""
+        order = {p.name: i for i, p in enumerate(params)}
+        call = 'npt_range_excludes('
+        lines = []
+        for p in params:
+            if p.range_refs is None:
+                continue
+            deps = [p.name] + p.range_refs
+            if max(order[d] for d in deps) != order[param.name]:
+                continue
+            bounds = []
+            for key, absent in (('min', 'INT64_MIN'), ('max', 'INT64_MAX')):
+                bound = absent
+                if key in p.range:
+                    bound = bind_range_bound(
+                        p.range[key], p.range_refs,
+                        lambda name: f'(int64_t){prefix}{name}')
+                bounds.append(f'(int64_t)({bound})')
+            pad = ' ' * len(f'if ({call}')
+            lines += [f'{ind}if ({call}(int64_t){prefix}{p.name}, {bounds[0]},',
+                      f'{ind}{pad}{bounds[1]})) {{',
+                      f'{ind}    npt_cs_decoder_set_fatal(dec);',
+                      f'{ind}    return;',
+                      f'{ind}}}']
+        if lines:
+            lines.insert(0, f'{ind}/* A parameter must stay inside the range'
+                            f' the API declares for it. */')
+        return lines
 
     def decode_input_params(self, params, prefix: str,
                             canonical: bool = False) -> str:

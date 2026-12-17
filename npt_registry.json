@@ -4305,9 +4305,7 @@
               "name": "pConcernedDevice",
               "type": "IUnknown",
               "indirection": 1,
-              "handle": "com",
-              "output": true,
-              "input": false
+              "handle": "com"
             },
             {
               "name": "pFlags",
@@ -14126,11 +14124,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -14147,11 +14153,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -14192,11 +14206,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -14314,11 +14336,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -14347,11 +14377,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppVertexBuffers",
@@ -14450,11 +14488,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -14504,11 +14550,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -14525,11 +14579,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -14613,11 +14675,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -14634,11 +14704,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -14655,7 +14733,11 @@
           "params": [
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT"
+              }
             },
             {
               "name": "ppRenderTargetViews",
@@ -14698,7 +14780,11 @@
             },
             {
               "name": "UAVStartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_1_UAV_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumUAVs",
@@ -14766,7 +14852,11 @@
           "params": [
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_SO_BUFFER_SLOT_COUNT"
+              }
             },
             {
               "name": "ppSOTargets",
@@ -14868,7 +14958,11 @@
           "params": [
             {
               "name": "NumViewports",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE"
+              }
             },
             {
               "name": "pViewports",
@@ -14885,7 +14979,11 @@
           "params": [
             {
               "name": "NumRects",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE"
+              }
             },
             {
               "name": "pRects",
@@ -15176,11 +15274,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -15221,11 +15327,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -15242,11 +15356,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -15263,11 +15385,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -15308,11 +15438,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -15329,11 +15467,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -15350,11 +15496,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -15371,11 +15525,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_1_UAV_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumUAVs",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_1_UAV_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppUnorderedAccessViews",
@@ -15424,11 +15586,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -15445,11 +15615,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -15466,11 +15644,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -15489,11 +15675,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -15542,11 +15736,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -15595,11 +15797,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -15631,11 +15841,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppVertexBuffers",
@@ -15702,11 +15920,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -15767,11 +15993,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -15790,11 +16024,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -15835,11 +16077,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -15858,11 +16108,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -15881,7 +16139,11 @@
           "params": [
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT"
+              }
             },
             {
               "name": "ppRenderTargetViews",
@@ -15909,7 +16171,11 @@
           "params": [
             {
               "name": "NumRTVs",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT"
+              }
             },
             {
               "name": "ppRenderTargetViews",
@@ -15932,11 +16198,19 @@
             },
             {
               "name": "UAVStartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_PS_CS_UAV_REGISTER_COUNT - 1"
+              }
             },
             {
               "name": "NumUAVs",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_PS_CS_UAV_REGISTER_COUNT - UAVStartSlot"
+              }
             },
             {
               "name": "ppUnorderedAccessViews",
@@ -16007,7 +16281,11 @@
           "params": [
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_SO_BUFFER_SLOT_COUNT"
+              }
             },
             {
               "name": "ppSOTargets",
@@ -16079,11 +16357,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -16132,11 +16418,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -16155,11 +16449,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -16178,11 +16480,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -16231,11 +16541,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -16254,11 +16572,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -16277,11 +16603,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumViews",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppShaderResourceViews",
@@ -16300,11 +16634,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_1_UAV_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumUAVs",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_1_UAV_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppUnorderedAccessViews",
@@ -16353,11 +16695,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumSamplers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppSamplers",
@@ -16376,11 +16726,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -21107,7 +21465,11 @@
             },
             {
               "name": "NumElements",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT"
+              }
             },
             {
               "name": "pShaderBytecodeWithInputSignature",
@@ -21222,7 +21584,11 @@
             },
             {
               "name": "NumEntries",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_SO_STREAM_COUNT * D3D11_SO_OUTPUT_COMPONENT_COUNT"
+              }
             },
             {
               "name": "pBufferStrides",
@@ -21234,7 +21600,11 @@
             },
             {
               "name": "NumStrides",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_SO_BUFFER_SLOT_COUNT"
+              }
             },
             {
               "name": "RasterizedStream",
@@ -22445,11 +22815,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22482,11 +22860,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22519,11 +22905,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22556,11 +22950,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22593,11 +22995,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22630,11 +23040,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22667,11 +23085,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22708,11 +23134,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22749,11 +23183,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22790,11 +23232,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22831,11 +23281,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -22872,11 +23330,19 @@
           "params": [
             {
               "name": "StartSlot",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - 1"
+              }
             },
             {
               "name": "NumBuffers",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot"
+              }
             },
             {
               "name": "ppConstantBuffers",
@@ -26269,7 +26735,11 @@
             },
             {
               "name": "NumComponentHistograms",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D11_4_VIDEO_DECODER_MAX_HISTOGRAM_COMPONENTS"
+              }
             },
             {
               "name": "pHistogramOffsets",
@@ -26479,7 +26949,8 @@
             {
               "name": "pCommandQueue",
               "type": "ID3D12CommandQueue",
-              "indirection": 1
+              "indirection": 1,
+              "handle": "com"
             },
             {
               "name": "riid",
@@ -26521,6 +26992,7 @@
               "name": "ppFences",
               "type": "ID3D12Fence",
               "indirection": 2,
+              "handle": "com",
               "count": "NumSync"
             }
           ]
@@ -37101,7 +37573,11 @@
           "params": [
             {
               "name": "NumViewports",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE"
+              }
             },
             {
               "name": "pViewports",
@@ -37117,7 +37593,11 @@
           "params": [
             {
               "name": "NumRects",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE"
+              }
             },
             {
               "name": "pRects",
@@ -39134,11 +39614,19 @@
             },
             {
               "name": "FirstSubresource",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D12_REQ_SUBRESOURCES"
+              }
             },
             {
               "name": "NumSubresources",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D12_REQ_SUBRESOURCES-FirstSubresource"
+              }
             },
             {
               "name": "BaseOffset",
@@ -44031,11 +44519,19 @@
             },
             {
               "name": "FirstSubresource",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D12_REQ_SUBRESOURCES"
+              }
             },
             {
               "name": "NumSubresources",
-              "type": "UINT"
+              "type": "UINT",
+              "range": {
+                "min": "0",
+                "max": "D3D12_REQ_SUBRESOURCES-FirstSubresource"
+              }
             },
             {
               "name": "BaseOffset",

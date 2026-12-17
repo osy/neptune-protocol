@@ -143,6 +143,12 @@ a fork of the SDK headers, for example:
   answer on the wrapper.
 - per-parameter fixes (handle classification, input/output direction,
   array counts),
+- `range_checks: true` on an interface whose host decoder is to enforce
+  the ranges the IDL declares on its methods' parameters (the registry's
+  `range`, from `_In_range_`): the D3D11 device context's binding runs,
+  whose slot tables the IDL already sizes. A `slot_range` on a parameter
+  is for what the IDL does not say: a table it gives no range for (the
+  D3D12 command list's), a range it has wrong, or a `keep` sentinel,
 - `manual_codec: true` on a struct whose wire form no field annotation
   can express: its codec is hand-written in `codecs/`.
 

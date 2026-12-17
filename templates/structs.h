@@ -25,6 +25,19 @@ npt_mul_sat_u64(uint64_t a, uint64_t b)
     uint64_t r;
     return __builtin_mul_overflow(a, b, &r) ? UINT64_MAX : r;
 }
+
+/* Whether `value` lies outside [min, max], the range the IDL declares
+ * for a parameter.  The decoders pass the value, and each sibling
+ * parameter a bound names, widened to 64 bits, so a bound written over a
+ * sibling (SLOT_COUNT - StartSlot) goes negative instead of wrapping.
+ * The comparison is made here and not in place because a bound no
+ * unsigned parameter can cross (a minimum of 0) is, in place, one a
+ * compiler rejects as always false. */
+static inline bool
+npt_range_excludes(int64_t value, int64_t min, int64_t max)
+{
+    return value < min || value > max;
+}
 % endif
 
 % if IS_HOST and GEN.any_type_recursive(STRUCT_TYPES):

@@ -50,6 +50,11 @@
           "default": false,
           "description": "Interface types: default for every own method's `staged`."
         },
+        "range_checks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Interface types: the host decoder enforces the `range` the IDL declares on the parameters of every own method, setting a call fatal when a by-value UINT parameter leaves it. The parameter and the siblings its bounds name are compared widened to 64 bits, so nothing wraps. A parameter with a slot_range is checked by that instead (to correct a range the IDL has wrong, or add a 'keep' sentinel), and one another parameter's check reads -- named in a range's bounds, or a slot_range's 'start' or 'after' -- gets no check of its own. The wire is unchanged."
+        },
         "value": {
           "type": "integer",
           "description": "For const types: the constant value"
@@ -138,9 +143,18 @@
           "default": false,
           "description": "Only valid on an output-only counted buffer of a call that returns an HRESULT. The callee fills it when the call fails, and only then (D3D12SerializeRootSignature's error blob). A failed call's reply carries none of a counted output's elements, since the callee may have left them unwritten; this one it carries as on success, so the caller gets the text that explains the failure."
         },
+        "range": {
+          "type": "object",
+          "description": "The range the IDL declares for a by-value parameter (_In_range_(min, max)), as the IDL writes it: C expressions over constants and sibling parameters (PSSetConstantBuffers' NumBuffers: 0 to D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT - StartSlot). It states the API's contract and by itself changes nothing; the host decoder enforces it on an interface that sets range_checks.",
+          "properties": {
+            "min": {"type": "string", "description": "Least value, inclusive."},
+            "max": {"type": "string", "description": "Greatest value, inclusive."}
+          },
+          "additionalProperties": false
+        },
         "slot_range": {
           "type": "object",
-          "description": "Only valid on a by-value input count parameter of a method or function. The count, with the optional 'start' parameter, selects the run of slots [start, start + count) in a table whose size the API fixes (D3D11's 14 constant-buffer slots, D3D12's 32 vertex-buffer slots). Without 'start' it may also sit on an index that must not exceed 'limit' (a D3D12 root parameter index). The host decoder sets the call fatal when the run leaves the table (summed in 64 bits, so it cannot wrap), unless the count equals 'keep'. The wire is unchanged.",
+          "description": "Only valid on a by-value input count parameter of a method or function, and needed only where the IDL declares no `range` for it that range_checks enforces, or where that range is wrong or says too little. The count, with the optional 'start' parameter, selects the run of slots [start, start + count) in a table whose size the API fixes (D3D11's 14 constant-buffer slots, D3D12's 32 vertex-buffer slots). Without 'start' it may also sit on an index that must not exceed 'limit' (a D3D12 root parameter index). The host decoder sets the call fatal when the run leaves the table (summed in 64 bits, so it cannot wrap), unless the count equals 'keep'. The wire is unchanged.",
           "properties": {
             "limit": {"type": ["string", "integer"], "description": "Number of slots in the table: a C constant or a literal."},
             "start": {"type": "string", "description": "Sibling parameter holding the first slot. Absent: the run starts at slot 0."},

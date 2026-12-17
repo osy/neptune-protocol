@@ -9,9 +9,10 @@ Neptune protocol test generator.
 Standalone tool that reads npt_registry.json + overlay and generates C
 roundtrip tests exercising encode/decode for all structs and interface
 methods.  Does NOT import from npt_registry.py or npt_codegen.py, save
-npt_registry.presence_params: which outputs a call's presence word covers
-is one rule, and a test that re-derived it could only drift from the
-generator it checks.
+npt_registry.presence_params and enforced_ranges (with bind_range_bound):
+which outputs a call's presence word covers, and which IDL ranges a host
+decoder enforces, are each one rule, and a test that re-derived it could
+only drift from the generator it checks.
 
 Produces four files:
   - npt_test_ids.h         -- test ID #defines and style enum
@@ -27,7 +28,7 @@ import sys
 from io import StringIO
 from pathlib import Path
 
-from npt_registry import presence_params
+from npt_registry import presence_params, enforced_ranges, bind_range_bound
 
 
 # ---------------------------------------------------------------------------
@@ -127,7 +128,8 @@ def _strip_type_prefix(name):
 class Field:
     __slots__ = ('name', 'type_name', 'inline_type', 'indirection', 'const',
                  'count', 'count_output', 'bitwidth', 'condition', 'value',
-                 'handle', 'input', 'output', 'optional', 'slot_range')
+                 'handle', 'input', 'output', 'optional', 'slot_range',
+                 'range', 'range_refs')
 
     def __init__(self, raw, parent_name=None, index=0):
         self.name = raw.get('name')
@@ -150,6 +152,10 @@ class Field:
         self.output = raw.get('output', False)
         self.optional = raw.get('optional', False)
         self.slot_range = raw.get('slot_range')
+        self.range = raw.get('range')
+        # The siblings an enforced range's bounds name, else None; set by
+        # Registry._build for an interface with range_checks.
+        self.range_refs = None
 
     # What npt_registry.presence_params reads of a parameter.
     @property
@@ -163,17 +169,32 @@ class Field:
 
 def _slot_starts(params):
     """{start param: param it must not start below, or None} for every
-    slot_range run.  The host rejects a run that leaves its table, so a
-    start is 0, or the 'after' param's value, instead of a random value."""
-    return {p.slot_range['start']: p.slot_range.get('after') for p in params
-            if p.slot_range and 'start' in p.slot_range}
+    slot_range run, and for every sibling an enforced range's bounds
+    name.  The host rejects a run that leaves its table, so a start is 0,
+    or the 'after' param's value, instead of a random value."""
+    starts = {ref: None for p in params for ref in p.range_refs or ()}
+    starts.update({p.slot_range['start']: p.slot_range.get('after')
+                   for p in params
+                   if p.slot_range and 'start' in p.slot_range})
+    return starts
+
+
+def _slot_limit(p):
+    """The most the host lets `p` be: a slot_range's table size, or an
+    enforced range's upper bound with the run started at slot 0, where
+    _slot_starts puts it.  None when nothing caps it."""
+    if p.slot_range:
+        return p.slot_range['limit']
+    if p.range_refs is not None and 'max' in p.range:
+        return bind_range_bound(p.range['max'], p.range_refs, lambda name: '0')
+    return None
 
 
 def _count_nonzero(p):
     """The COUNT_NONZERO style's count: 5, or the slot table's size when
-    a slot_range caps it below that (D3D11's 4 stream-output slots)."""
-    if p.slot_range:
-        limit = p.slot_range['limit']
+    that caps it below 5 (D3D11's 4 stream-output slots)."""
+    limit = _slot_limit(p)
+    if limit is not None:
         return f'(5u < ({limit}) ? 5u : ({limit}))'
     return '5'
 
@@ -290,6 +311,11 @@ class Registry:
                 t.uuid = raw.get('uuid')
                 t.methods = [Method(m, i)
                              for i, m in enumerate(raw.get('methods', []))]
+                if raw.get('range_checks', False):
+                    for m in t.methods:
+                        refs = enforced_ranges(m.params)
+                        for p in m.params:
+                            p.range_refs = refs.get(p.name)
             elif cat == 'function':
                 t.return_type = raw.get('return')
                 t.group = raw.get('group')
@@ -1877,10 +1903,10 @@ def _gen_method_param_init(out, reg, params, fields_map, prefix,
                     after = _slot_starts(params)[p.name]
                     out.write(f'    {prefix}{p.name} = '
                               f'{prefix + after if after else "0"};\n')
-                elif p.slot_range:
+                elif _slot_limit(p) is not None:
                     # A capped count whose array is sized by an expression
                     # (D3D12 OMSetRenderTargets): random, but inside the table.
-                    limit = p.slot_range['limit']
+                    limit = _slot_limit(p)
                     out.write(f'    {prefix}{p.name} = ({p.type_name})'
                               f'(npt_test_rand(&seed) % (({limit}) + 1u));\n')
                 else:
@@ -2836,10 +2862,10 @@ def _gen_method_param_init_guest(out, reg, params, fields_map, prefix):
                     after = _slot_starts(params)[p.name]
                     out.write(f'    {prefix}{p.name} = '
                               f'{prefix + after if after else "0"};\n')
-                elif p.slot_range:
+                elif _slot_limit(p) is not None:
                     # A capped count whose array is sized by an expression
                     # (D3D12 OMSetRenderTargets): random, but inside the table.
-                    limit = p.slot_range['limit']
+                    limit = _slot_limit(p)
                     out.write(f'    {prefix}{p.name} = ({p.type_name})'
                               f'(npt_test_rand(&seed) % (({limit}) + 1u));\n')
                 else:

@@ -196,7 +196,15 @@ class MidlConverter:
             return
 
         if ann.kind == AnnotationKind.RANGE:
-            # Range info is informational; no schema field for it
+            # _In_range_(min, max): the bounds as the IDL writes them,
+            # expressions over constants and sibling parameters.
+            bounds = {}
+            if ann.range_min is not None:
+                bounds["min"] = ann.range_min
+            if ann.range_max is not None:
+                bounds["max"] = ann.range_max
+            if bounds:
+                field["range"] = bounds
             return
 
         # PARAM kind (or OTHER fallthrough)
@@ -410,8 +418,11 @@ class MidlConverter:
         if ann:
             self.apply_annotation(field, ann)
 
-        # MIDL [in]/[out] attributes as fallback
-        if hasattr(p, "is_in") and hasattr(p, "is_out"):
+        # MIDL [in]/[out] attributes as fallback, for a parameter whose
+        # annotation states no direction (IDXGIOutput3::CheckOverlaySupport
+        # marks pConcernedDevice [out] and _In_; the annotation is right)
+        stated = ann is not None and ann.direction != AnnotationDirection.NONE
+        if not stated and hasattr(p, "is_in") and hasattr(p, "is_out"):
             if "input" not in field and "output" not in field:
                 if p.is_out and not p.is_in:
                     field["output"] = True
@@ -681,9 +692,24 @@ class MidlConverter:
 
     # -- File processing ---------------------------------------------------
 
-    def process_file(self, filepath: str):
-        """Parse and convert a single IDL file."""
-        midl = parse_file(filepath)
+    def declare_interfaces(self, midl):
+        """Record every interface a parsed file declares or defines.
+
+        Run over all the files before any is converted, so that a
+        parameter naming an interface is a COM handle whichever file
+        defines it (d3d11on12.idl takes ID3D12Fence from d3d12.idl, which
+        it imports and which is listed after it).
+        """
+        for elem in midl.elements:
+            if isinstance(elem, InterfaceDef):
+                self.known_interfaces.add(elem.name)
+            elif isinstance(elem, ForwardDecl) and elem.kind == "interface":
+                self.known_interfaces.add(elem.name)
+
+    def process_file(self, filepath: str, midl=None):
+        """Convert a single IDL file, parsing it unless already parsed."""
+        if midl is None:
+            midl = parse_file(filepath)
         source = os.path.basename(filepath)
         self.source_files.append(source)
 
@@ -785,9 +811,12 @@ def main():
 
     converter = MidlConverter()
 
-    for filepath in args.files:
+    parsed = [(filepath, parse_file(filepath)) for filepath in args.files]
+    for _, midl in parsed:
+        converter.declare_interfaces(midl)
+    for filepath, midl in parsed:
         print(f"Processing {filepath}...", file=sys.stderr)
-        converter.process_file(filepath)
+        converter.process_file(filepath, midl)
 
     output = converter.to_json()
 

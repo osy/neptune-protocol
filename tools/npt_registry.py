@@ -121,6 +121,17 @@ class NptField:
     # 'after_keep'.  With no 'start', a param that is an index rather than
     # a count is bounded the same way: it must not exceed 'limit'.
     slot_range: Optional[dict] = None
+    # The range the IDL declares for a by-value parameter
+    # (_In_range_(min, max)): {'min': <C expr>, 'max': <C expr>}, each an
+    # expression over constants and sibling parameters, as the IDL writes
+    # it.  It is the API's contract, and binds nothing by being there: a
+    # host decoder enforces it only on an interface that sets
+    # range_checks, and then only where enforced_ranges says so.
+    range: Optional[dict] = None
+    # Computed: the sibling parameters this one's range is written in
+    # terms of, when a host decoder enforces the range (enforced_ranges);
+    # None when it does not.
+    range_refs: Optional[list] = None
     # The API requires an object where this field names one: an object
     # pointer inside a structure (a method's own parameters are required
     # unless optional already), or every element of an input array of
@@ -322,6 +333,11 @@ class NptType:
     # Interface-wide default for NptMethod.staged (D3D12 command lists:
     # every recording method).
     staged_methods: bool = False
+    # The host decoder enforces the ranges the IDL declares on the
+    # parameters of this interface's own methods (NptField.range): the
+    # D3D11 device context's binding runs, whose slot tables the IDL
+    # already sizes.
+    range_checks: bool = False
     parent: Optional['NptType'] = None  # resolved
     uuid: Optional[str] = None
     # Pinned interface id from npt_interface_ids.json.  Unique across the
@@ -543,6 +559,7 @@ def _parse_field(raw, parent_name=None, index=0):
         host_address=bool(raw.get('host_address', False)),
         failure_output=bool(raw.get('failure_output', False)),
         slot_range=raw.get('slot_range'),
+        range=raw.get('range'),
         required_objects=raw.get('required_objects'),
         cpu_descriptor=raw.get('cpu_descriptor'),
         value=raw.get('value'),
@@ -596,6 +613,47 @@ def presence_params(params):
                for p in covered):
         return []
     return covered
+
+
+def enforced_ranges(params):
+    """The parameters of a call whose IDL range (`range`) a host decoder
+    enforces, for a method of an interface that sets range_checks:
+    {parameter name: [the siblings its bounds are written in terms of]}.
+
+    A parameter the overlay gives a slot_range is checked by that
+    instead, which is how the overlay corrects a range the IDL has wrong
+    or adds what a range cannot say (a 'keep' sentinel).  A parameter
+    another one's check reads -- one a range's bounds name, or a
+    slot_range's 'start' or 'after' -- is bounded through that check and
+    gets none of its own: PSSetConstantBuffers' StartSlot has the range
+    0..SLOT_COUNT - 1, but NumBuffers' 0..SLOT_COUNT - StartSlot already
+    keeps the run inside the table, and an empty run may start at its
+    end.  tools/npt_testgen.py imports this rule."""
+    names = {p.name for p in params}
+    ranged = {}
+    covered = set()
+    for p in params:
+        if p.slot_range:
+            covered.update(p.slot_range[k] for k in ('start', 'after')
+                           if k in p.slot_range)
+        elif p.range:
+            idents = []
+            for bound in p.range.values():
+                idents += _COUNT_IDENT_RE.findall(str(bound))
+            refs = [n for n in dict.fromkeys(idents)
+                    if n in names and n != p.name]
+            ranged[p.name] = refs
+            covered.update(refs)
+    return {name: refs for name, refs in ranged.items()
+            if name not in covered}
+
+
+def bind_range_bound(bound, refs, bind):
+    """A range's bound as C, each sibling parameter in `refs` replaced by
+    bind(name)."""
+    return _COUNT_IDENT_RE.sub(
+        lambda m: bind(m.group(1)) if m.group(1) in refs else m.group(1),
+        str(bound))
 
 
 def canonical_default(method_name):
@@ -809,6 +867,7 @@ class TypeRegistry:
             elif cat == Category.INTERFACE:
                 ntype.parent_name = raw.get('parent')
                 ntype.staged_methods = bool(raw.get('staged_methods', False))
+                ntype.range_checks = bool(raw.get('range_checks', False))
                 ntype.uuid = raw.get('uuid')
                 for i, m in enumerate(raw.get('methods', [])):
                     ntype.methods.append(_parse_method(m, i))
@@ -999,6 +1058,8 @@ class TypeRegistry:
                 for param in method.params:
                     check_field(param, mctx)
                 self._validate_slot_ranges(method.params, mctx)
+                if ntype.range_checks:
+                    self._resolve_range_checks(method.params, mctx)
             self._validate_slot_ranges(ntype.params, ctx)
 
     @staticmethod
@@ -1116,6 +1177,28 @@ class TypeRegistry:
                     raise ValueError(
                         f"{where}: '{name}' has type '{p.type_name}', not "
                         f"UINT; a misspelt overlay name adds a phantom param")
+
+    def _resolve_range_checks(self, params, context):
+        """Mark the parameters whose IDL range the host decoder enforces
+        (enforced_ranges).  Such a range has a bound, and it and every
+        sibling its bounds name are by-value UINT inputs: the check
+        compares them widened to 64 bits, so nothing in it can wrap."""
+        by_name = {p.name: p for p in params}
+        for name, refs in enforced_ranges(params).items():
+            param = by_name[name]
+            where = f"range on '{name}' in {context}"
+            unknown = set(param.range) - {'min', 'max'}
+            if unknown:
+                raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
+            for n in [name] + refs:
+                p = by_name[n]
+                if (p.indirection or p.output or not p.input
+                        or p.type_name not in ('UINT', 'UINT32')):
+                    raise ValueError(
+                        f"{where}: '{n}' must be a by-value UINT input "
+                        f"for the host to check the range; give '{name}' "
+                        f"a slot_range in the overlay instead")
+            param.range_refs = refs
 
     def _validate_wire_methods(self):
         """Check what the cmd_type layout and the transport can express:
